@@ -38,6 +38,7 @@
    */
   function deliveryState(n, now = Date.now()) {
     if (n.answer == null) return ''
+    if (n.answeredIn === 'chat') return 'chat' // the user answered in the agent's chat: nothing to deliver
     if (n.sentAt) return 'sent'
     if (n.deliveryError) return 'failed'
     const at = Date.parse(n.answeredAt || '')
@@ -46,6 +47,7 @@
   function delivery(n) {
     const retry = `<button type="button" class="link" data-retry="${esc(n.id)}">retry</button>`
     switch (deliveryState(n)) {
+      case 'chat': return '<span class="fl-sent" title="You answered this in the agent\'s chat">answered in chat</span>'
       case 'sent': return `<span class="fl-sent" title="Delivered ${esc(window.Shell.ago(n.sentAt))}"><dfn data-term="sent" tabindex="0">sent</dfn></span>`
       case 'failed': return `<span class="fl-undelivered" title="${esc(n.deliveryError)}"><dfn data-term="not delivered" tabindex="0">not delivered</dfn> · ${retry}</span>`
       case 'sending': return '<span class="fl-sending" title="The answer goes to the agent within about two minutes">sending…</span>'
@@ -108,11 +110,13 @@
     if (n.kind === 'text') {
       return `<form class="fl-text" data-text="${esc(n.id)}"><input name="answer" data-key="drawer-text:${esc(n.id)}" placeholder="Your answer" required aria-label="Your answer"><button type="submit" class="primary">Save</button></form>`
     }
+    const board = window.FlowBoard // the buttons named by their meaning, and the own-words field, as in Human review
+    const buttons = board?.choiceButtons ? board.choiceButtons(n) : `<button type="button" class="fl-yes" data-answer="yes" data-node="${esc(n.id)}">Yes</button>
+        <button type="button" class="fl-no" data-answer="no" data-node="${esc(n.id)}">No</button>`
     return `${meanings}<div class="fl-yn">
-        <button type="button" class="fl-yes" data-answer="yes" data-node="${esc(n.id)}">Yes</button>
-        <button type="button" class="fl-no" data-answer="no" data-node="${esc(n.id)}">No</button>
+        ${buttons}
         <input data-note="${esc(n.id)}" data-key="drawer-note:${esc(n.id)}" placeholder="A note for the agent (optional)" aria-label="A note for the agent">
-      </div>`
+      </div>${board?.otherAnswer ? board.otherAnswer(n, `drawer-other:${n.id}`) : ''}`
   }
 
   // ─── evidence ───

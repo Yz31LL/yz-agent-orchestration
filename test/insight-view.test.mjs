@@ -24,12 +24,12 @@ const resolve = h => JSON.parse(JSON.stringify(shellWindow.Shell.resolve(h)))
 const NOW = Date.parse('2026-11-26T12:00:00.000Z')
 const S = (over = {}) => ({ id: 's000001', at: '2026-11-26T09:00:00.000Z', by: 'Master', kind: 'rule', target: 'Agent 1', text: 'Agent 1 runs the whole suite <before> QA.', why: 'QA failed 4 of 9 flows.\nSee agent-rules.', effort: 'small', state: 'open', decidedAt: null, reason: '', outcome: '', ...over })
 
-test('the routes and the rail: Suggestions after Learn in Quality, Health last in Agents, each with its section, page and icon', () => {
+test('the routes and the rail: Suggestions after Evaluation in Quality, Health last in Agents, each with its section, page and icon', () => {
   assert.deepEqual(resolve('#/suggestions'), { view: 'suggestions', params: {}, redirect: null })
   assert.deepEqual(resolve('#/suggestions?id=s000001'), { view: 'suggestions', params: { query: { id: 's000001' } }, redirect: null })
   assert.deepEqual(resolve('#/health'), { view: 'health', params: {}, redirect: null })
   const groups = JSON.parse(JSON.stringify(shellWindow.RailGroups.groups()))
-  assert.deepEqual(groups.find(g => g.id === 'quality').entries.map(e => e.view), ['qa', 'lessons', 'learn', 'suggestions'])
+  assert.deepEqual(groups.find(g => g.id === 'quality').entries.map(e => e.view), ['qa', 'lessons', 'learn', 'evaluation', 'suggestions'])
   assert.equal(groups.find(g => g.id === 'agents').entries.at(-1).view, 'health')
   for (const v of ['suggestions', 'health']) assert.match(shellWindow.RailGroups.linkFor(v).icon, /<path/)
   const shell = read('shell.js')
