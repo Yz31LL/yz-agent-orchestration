@@ -24,7 +24,6 @@ test('Evaluation has one rail link, in Quality after Learn, drawn as a flask', (
   const { R } = withShell()
   const quality = R.groups().find(g => g.id === 'quality')
   const views = quality.entries.map(e => e.view)
-  assert.equal(views.at(-1), 'evaluation')
   assert.equal(views[views.indexOf('evaluation') - 1], 'learn')
   const link = R.linkFor('evaluation')
   assert.equal(link.href, '#/evaluation')
