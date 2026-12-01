@@ -256,7 +256,8 @@
   function raiseWait(w) {
     const open = () => window.Shell?.go(`#/agent/${enc(w.sessionId)}`)
     // the toast opens the session too: with the window in focus there is no desktop notification to click
-    window.Notifier?.toast(`<b>${esc(w.title)}</b> is waiting on you<br>${esc(w.reason)} <a class="link" href="#/agent/${enc(w.sessionId)}">Open</a>`, { kind: 'decision', sticky: true })
+    // one short line that leaves on its own; the session stays in Human review and on its card until it moves on
+    window.Notifier?.toast(`<b>${esc(w.title)}</b>: ${esc(w.reason)} <a class="link" href="#/agent/${enc(w.sessionId)}">Open</a>`, { kind: 'decision' })
     window.Notifier?.desktop(`${w.title} is waiting on you`, w.reason, open)
   }
 
@@ -363,8 +364,9 @@
     if (b) {
       const flowId = b.closest('[data-flow]')?.dataset.flow
       b.disabled = true
-      await window.FlowsView?.answer(flowId, b.dataset.node, b.dataset.answer)
-      return refresh()
+      const ok = await window.FlowsView?.answer(flowId, b.dataset.node, b.dataset.answer, b.closest('.hr-acts'))
+      if (!ok) b.disabled = false // refused: the message is under the buttons, try again
+      return ok ? refresh() : undefined
     }
   })
   box.addEventListener('submit', async e => {
@@ -374,8 +376,8 @@
     e.stopPropagation()
     const value = new FormData(form).get('answer').trim()
     if (!value) return
-    await window.FlowsView?.answer(form.closest('[data-flow]')?.dataset.flow, form.dataset.text, value)
-    refresh()
+    const ok = await window.FlowsView?.answer(form.closest('[data-flow]')?.dataset.flow, form.dataset.text, value, form.closest('.hr-acts'))
+    if (ok) refresh() // refused: the text stays in the box, with the message under it
   })
   doc.addEventListener('click', e => {
     if (e.target.closest?.('[data-hr-show]')) {
