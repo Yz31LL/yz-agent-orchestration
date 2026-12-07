@@ -2,19 +2,20 @@
 // theme is on <html data-theme> before the first paint and the page never
 // flashes the wrong colours. Then it wires the ONE rail button (#themeToggle,
 // drawn by shell.js): it shows a sun in dark mode and a moon in light mode
-// (shell.css picks the icon from data-theme), a small dot under it while the
-// page follows the system, and each click moves one step along
-// light → dark → system. The choice is remembered under the `theme` key
-// (`light`, `dark`, absent = system); "system" follows the OS live.
+// (shell.css picks the icon from data-theme), with a small dot under it while
+// the page follows the system. Each click shows the OTHER theme (flip), so a
+// click always changes what you see; "Match my computer" is chosen from the
+// command palette (Theme.set('system')). The choice is remembered under the
+// `theme` key (`light`, `dark`, absent = system); "system" follows the OS live.
+// A switch cross-fades the whole page as one picture (a view transition) when
+// the browser has it and motion is allowed; otherwise it switches at once.
 ;(() => {
   const KEY = 'theme'
-  const ORDER = ['light', 'dark', 'system']
-  const NAME = { light: 'Light', dark: 'Dark', system: 'System' }
+  const CHOICES = ['light', 'dark', 'system']
+  const NAME = { light: 'Light', dark: 'Dark', system: 'Match my computer' }
   const root = document.documentElement
   const media = window.matchMedia('(prefers-color-scheme: dark)')
-
-  /** Pure: the choice one click moves to. Anything unknown starts the cycle at light. */
-  const next = c => ORDER[(ORDER.indexOf(c) + 1) % ORDER.length]
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)') // no cross-fade when motion is reduced
 
   const read = () => {
     try {
@@ -26,37 +27,50 @@
   }
   let choice = read()
 
+  /** The theme on screen for a choice: system follows the OS. */
+  const shown = c => (c === 'dark' || (c === 'system' && media.matches) ? 'dark' : 'light')
+
   const apply = () => {
-    root.dataset.theme = choice === 'dark' || (choice === 'system' && media.matches) ? 'dark' : 'light'
+    root.dataset.theme = shown(choice)
     const btn = document.getElementById('themeToggle')
     if (!btn) return
     btn.dataset.choice = choice
-    const label = `Theme: ${NAME[choice]}${choice === 'system' ? ` (${root.dataset.theme})` : ''}. Click for ${NAME[next(choice)]}.`
+    const other = root.dataset.theme === 'dark' ? 'light' : 'dark'
+    const label = `Theme: ${NAME[choice]}${choice === 'system' ? ` (${root.dataset.theme})` : ''}. Click for ${other}.`
     btn.title = label
     btn.setAttribute('aria-label', label)
   }
 
+  /** Paint the new theme as one cross-fade of the whole page, or at once when that is not available or not wanted. */
+  const paint = () => {
+    if (typeof document.startViewTransition !== 'function' || calm.matches) return apply()
+    document.startViewTransition(apply)
+  }
+
+  /** Remember and show a choice: light, dark or system. */
   const set = c => {
-    if (!ORDER.includes(c) || c === choice) return
+    if (!CHOICES.includes(c) || c === choice) return
+    const before = shown(choice)
     choice = c
     try {
       if (c === 'system') localStorage.removeItem(KEY)
       else localStorage.setItem(KEY, c)
     } catch {}
-    // Colours cross-fade for a moment instead of snapping (off under reduced motion, see styles.css).
-    root.classList.add('theme-fade')
-    apply()
-    setTimeout(() => root.classList.remove('theme-fade'), 320)
+    if (shown(c) === before) apply() // same colours (e.g. light to system on a light computer): only the button changes
+    else paint()
   }
 
+  /** The rail button: show the other theme, whatever the choice was. */
+  const flip = () => set(root.dataset.theme === 'dark' ? 'light' : 'dark')
+
   apply()
-  media.addEventListener?.('change', () => choice === 'system' && apply())
+  media.addEventListener?.('change', () => choice === 'system' && paint())
   document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('click', e => {
-      if (e.target.closest?.('#themeToggle')) set(next(choice))
+      if (e.target.closest?.('#themeToggle')) flip()
     })
     apply()
   })
 
-  window.Theme = { set, get: () => choice, next }
+  window.Theme = { set, flip, get: () => choice }
 })()

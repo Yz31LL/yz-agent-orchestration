@@ -140,7 +140,15 @@ test('gather: flows, tickets and agents from what the pages loaded, each running
   by('Theme: light').run()
   assert.equal(items.filter(i => i.kind === 'agent').length, 1, 'an agent with no session has no live view to open')
   assert.deepEqual(calls, [['flow', 'f9'], ['ticket', 'ABC-1'], ['go', '#/agent/a%20b%2Fc'], ['go', '#/flows'], ['drawer'], ['theme', 'light']])
-  assert.deepEqual(labels(items.filter(i => i.label.startsWith('Theme'))), ['Theme: light', 'Theme: dark', 'Theme: system'])
+  assert.deepEqual(labels(items.filter(i => i.label.startsWith('Theme'))), ['Theme: light', 'Theme: dark', 'Theme: match my computer'])
+})
+
+// Regression: the rail button now flips light and dark only, so the palette is where "follow the computer" stays reachable.
+test('gather: Theme: match my computer sets the system theme', () => {
+  const calls = []
+  const items = pure().gather({ Theme: { set: t => calls.push(t), get: () => 'light' } })
+  items.find(i => i.label === 'Theme: match my computer').run()
+  assert.deepEqual(calls, ['system'])
 })
 
 test('gather: Mark read only while the Since card shows, and Refresh clicks the page Refresh', () => {

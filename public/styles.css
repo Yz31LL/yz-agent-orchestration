@@ -226,10 +226,8 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; font-feature-set
 /* Zoom controls (flow-zoom.js): stroked icons. */
 .zoombox svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Switching theme cross-fades the colours for a moment (theme.js adds the class). */
-.theme-fade, .theme-fade *, .theme-fade *::before, .theme-fade *::after {
-  transition: background-color .28s ease, color .28s ease, border-color .28s ease, fill .28s ease, stroke .28s ease, box-shadow .28s ease !important;
-}
+/* Switching theme cross-fades the whole page as one picture (theme.js, a view transition); off under reduced motion. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .25s; animation-timing-function: ease; }
 
 main { padding: 24px 32px 56px; }
 .banners:empty { display: none; }
@@ -571,7 +569,7 @@ svg.axis .tick { stroke: var(--line-strong); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
-  .theme-fade, .theme-fade *, .theme-fade *::before, .theme-fade *::after { transition: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 }
 
 /* The cursor spotlight (glow.js): a soft light under the pointer and a brighter ring at the card edge. */

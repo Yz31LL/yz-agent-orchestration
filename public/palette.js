@@ -127,8 +127,10 @@
         return null
       }
     })()
+    // The rail button only flips light and dark, so following the computer's setting is chosen here.
+    const THEME_LABEL = { light: 'light', dark: 'dark', system: 'match my computer' }
     for (const t of ['light', 'dark', 'system']) {
-      items.push({ kind: 'action', label: `Theme: ${t}`, hint: t === theme ? 'Current theme' : 'Switch the theme', run: () => w.Theme?.set(t) })
+      items.push({ kind: 'action', label: `Theme: ${THEME_LABEL[t]}`, hint: t === theme ? 'Current theme' : 'Switch the theme', run: () => w.Theme?.set(t) })
     }
     const since = byId('homeSince')
     if (since && !since.hidden) items.push({ kind: 'action', label: 'Mark read', hint: 'Clear Since you were away', run: () => w.Since?.markRead() })
