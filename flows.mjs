@@ -479,6 +479,9 @@ function storedFlow(id) {
  */
 const askKey = n => JSON.stringify([n.id, ...['kind', 'title', 'yes', 'no'].map(k => n[k] ?? '')])
 const asksOf = flow => (Array.isArray(flow?.nodes) ? flow.nodes.filter(n => n?.type === 'ask') : [])
+// A question still waiting on the user: an ask with no answer that the user has not dismissed.
+export const isOpenAsk = n => n?.type === 'ask' && n.answer == null && !n.dismissedAt
+const DISMISS_KEYS = ['dismissedAt', 'dismissedBy', 'statusBeforeDismiss'] // the user's dismiss, only ever from the stored file
 /** True when `flow` has an ask waiting on the user (`== null`, like derive's `waiting`) that `stored` does not have at all. */
 function hasNewOpenAsk(flow, stored) {
   const known = new Set(asksOf(stored).map(askKey))
@@ -564,6 +567,7 @@ export function applyAnswer(flow, nodeId, answer, note) {
   // written before asks carried a time falls back to the flow's last write, which this very write moves. So every
   // other open ask with no time keeps the one it was shown with, the flow's updatedAt as stored, before it moves.
   for (const n of flow.nodes || []) if (n.type === 'ask' && n !== node && n.answer == null && !isText(n.at) && isText(flow.updatedAt)) n.at = flow.updatedAt
+  clearDismiss(flow, node) // an answer takes a dismissed question back: the answer wins
   node.answer = answer
   node.answeredAt = answer === null ? null : now()
   if (note !== undefined) node.note = String(note)
@@ -571,6 +575,46 @@ export function applyAnswer(flow, nodeId, answer, note) {
   node.deliveryError = null
   delete node.answeredIn // the user's own answer here replaces one an agent recorded from the chat
   return node
+}
+
+/** An Error the routes turn into this HTTP status with its plain message. */
+const httpError = (status, message) => Object.assign(new Error(message), { status })
+
+/** The ask `nodeId` of `flow`, or a 404 when the flow has no such node. */
+function askNode(flow, nodeId) {
+  const node = (flow.nodes || []).find(n => n.id === nodeId)
+  if (!node) throw httpError(404, `That question is no longer on this flow. Refresh the page to see it as it is now.`)
+  return node
+}
+
+// The user dismisses an open question: it stops waiting everywhere; a flow that is only a question is dropped with it.
+export function applyDismiss(flow, nodeId) {
+  const node = askNode(flow, nodeId)
+  if (node.type !== 'ask') throw httpError(409, 'Only a question can be dismissed.')
+  if (node.dismissedAt) throw httpError(409, 'This question is already dismissed. Refresh the page to see it as it is now.')
+  if (node.answer != null) throw httpError(409, 'This question is already answered, so there is nothing to dismiss.')
+  node.dismissedAt = now()
+  node.dismissedBy = 'you'
+  const onlyAQuestion = flow.route?.type === 'ask' // a flow `factory.mjs decide` made (stored route type ask)
+  if (onlyAQuestion && (flow.status === 'open' || flow.status === 'blocked') && !flow.nodes.some(isOpenAsk)) {
+    node.statusBeforeDismiss = flow.status
+    flow.status = 'dropped'
+  }
+  return { node, flowStatus: flow.status }
+}
+
+// The user's Undo: the question waits again exactly as before, and a flow the dismiss dropped gets its status back.
+export function applyUndismiss(flow, nodeId) {
+  const node = askNode(flow, nodeId)
+  if (node.type !== 'ask' || !node.dismissedAt) throw httpError(409, 'This question is not dismissed. Refresh the page to see it as it is now.')
+  clearDismiss(flow, node)
+  return { node, flowStatus: flow.status }
+}
+
+// Removes a dismiss from `node`, restoring the flow's status when the dismiss dropped it and nothing moved it since.
+function clearDismiss(flow, node) {
+  if (node.statusBeforeDismiss && flow.status === 'dropped') flow.status = node.statusBeforeDismiss
+  for (const key of DISMISS_KEYS) delete node[key]
 }
 
 /**
@@ -627,6 +671,7 @@ export function mergeKeepingAnswers(incoming, existing) {
       for (const key of ['answer', 'answeredAt', 'sentAt', 'deliveryError']) n[key] = kept[key] ?? null
       if (kept.answeredIn) n.answeredIn = kept.answeredIn // answered in the chat: only from the stored file
       else delete n.answeredIn
+      for (const key of DISMISS_KEYS) { if (kept[key] != null) n[key] = kept[key]; else delete n[key] } // the user's dismiss, never an agent's
       n.note = askKept ? old.note ?? '' : ''
       // when it was asked: the stored time while it is the same question, else the agent's, else the time of this write
       n.at = askKept && isText(old.at) ? old.at : isText(n.at) ? n.at : now()
@@ -717,7 +762,8 @@ export function derive(flow) {
   const nodes = flow.nodes
   const work = nodes.filter(n => WORK.has(n.type))
   // `== null`: a hand-written ask with no answer key at all is open too (the page reads it the same way).
-  const waiting = nodes.filter(n => n.type === 'ask' && n.answer == null).map(n => n.id)
+  // a dismissed ask waits on no one (isOpenAsk)
+  const waiting = nodes.filter(isOpenAsk).map(n => n.id)
 
   // Pending: everything downstream of an ask that is open or answered No,
   // found breadth-first over the forward edges. An ask never reaches itself
@@ -725,7 +771,7 @@ export function derive(flow) {
   const next = new Map(nodes.map(n => [n.id, []]))
   const after = resolveAfter(flow)
   for (const [id, froms] of after) for (const f of froms) next.get(f)?.push(id)
-  const blockers = nodes.filter(n => n.type === 'ask' && (n.answer == null || n.answer === 'no')).map(n => n.id)
+  const blockers = nodes.filter(n => isOpenAsk(n) || (n.type === 'ask' && n.answer === 'no')).map(n => n.id)
   const reached = new Set()
   const queue = [...blockers]
   while (queue.length) {

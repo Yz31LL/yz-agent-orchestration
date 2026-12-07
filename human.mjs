@@ -111,7 +111,7 @@ export function humanItems({ flows = [], marks = {}, tickets = new Map(), senior
     for (const t of ids) covered.add(t)
     if (!live(f)) continue
     const base = { flowId: f.id, title: String(f.title || f.id), agent: String(f.agent || ''), tickets: ids }
-    const waiting = f.derived?.waiting || (f.nodes || []).filter(n => n.type === 'ask' && n.answer == null).map(n => n.id)
+    const waiting = f.derived?.waiting || (f.nodes || []).filter(n => n.type === 'ask' && n.answer == null && !n.dismissedAt).map(n => n.id)
     for (const id of waiting) {
       const n = (f.nodes || []).find(x => x.id === id)
       if (!n) continue

@@ -81,7 +81,7 @@ test('model: decisions are the asks, an open one open, an answered one with its 
   assert.deepEqual(m.decisions, [{
     id: 'n3', question: 'Ship dark mode to dev now?', kind: 'yesno',
     yes: 'Turn it on for everyone on dev.', no: 'Keep it behind the toggle one more week.',
-    answer: null, answeredAt: null, note: '', open: true, delivery: '',
+    answer: null, answeredAt: null, note: '', open: true, dismissedAt: null, delivery: '',
     why: { text: 'The team has used it for a day.', auto: false },
   }])
   const sent = plain(FS.model(fx(f => {

@@ -579,3 +579,17 @@ svg.axis .tick { stroke: var(--line-strong); }
   background: radial-gradient(360px circle at var(--gx) var(--gy), var(--spot), transparent 65%);
 }
 [data-glow].glowing { border-color: color-mix(in srgb, var(--glow) 55%, var(--line)); }
+
+/* Dismiss a question: the quiet × in the top right corner of every open question (question-dismiss.js).
+   A 32px hit area; the question's first line is padded so its text never runs under it. */
+.hr-row.has-dismiss, .st-ask.has-dismiss, .sv-ask.has-dismiss { position: relative; }
+.q-dismiss { position: absolute; top: 4px; right: 4px; display: inline-grid; place-items: center; width: 32px; height: 32px; min-width: 32px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); }
+.q-dismiss:hover { background: var(--inset); border-color: transparent; color: var(--ink); }
+.q-dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.q-dismiss[aria-disabled="true"] { cursor: progress; }
+.q-dismiss .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: q-dismiss-spin .8s linear infinite; }
+@keyframes q-dismiss-spin { to { transform: rotate(360deg); } }
+.hr-row.has-dismiss > .q-dismiss { top: 3px; right: 0; }
+.hr-row.has-dismiss > .hr-top, .st-ask.has-dismiss .st-did, .sv-ask.has-dismiss > .sv-row-head { padding-right: 40px; }
+.q-dismiss-error { margin: 4px 0 0; color: var(--bad); font-size: 13px; }
+.fl-answered.ans-dismissed b { color: var(--muted); }

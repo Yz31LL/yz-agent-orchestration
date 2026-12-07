@@ -56,7 +56,7 @@
    * what is blocked, else the latest line the agent wrote, else the first the dashboard made from the steps.
    */
   function rawLine(f) {
-    const ask = (f.nodes || []).find(n => n.type === 'ask' && n.answer == null)
+    const ask = (f.nodes || []).find(n => n.type === 'ask' && n.answer == null && !n.dismissedAt)
     if (ask) return `To decide: ${String(ask.title || '').trim()}`
     const stuck = (f.nodes || []).find(n => n.status === 'blocked')
     if (stuck) return `Blocked: ${String(stuck.title || '').trim()}`

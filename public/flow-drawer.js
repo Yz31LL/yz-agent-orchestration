@@ -99,6 +99,10 @@
   function ask(n) {
     const meanings = n.kind === 'text' ? '' : `<dl class="fl-means">
         ${n.yes ? `<dt>Yes</dt><dd>${chips(esc(n.yes))}</dd>` : ''}${n.no ? `<dt>No</dt><dd>${chips(esc(n.no))}</dd>` : ''}</dl>`
+    // dismissed on the dashboard: closed, never shown as answered (question-dismiss.js)
+    if (n.answer == null && n.dismissedAt) {
+      return `<div class="fl-answered ans-dismissed"><b>Dismissed by you</b> <span class="faint">· ${esc(window.Shell.ago(n.dismissedAt))}</span></div>`
+    }
     if (n.answer != null) {
       const meaning = n.answer === 'yes' ? n.yes : n.answer === 'no' ? n.no : ''
       return `<div class="fl-answered ans-${n.answer === 'yes' ? 'yes' : n.answer === 'no' ? 'no' : 'text'}">

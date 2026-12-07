@@ -399,6 +399,7 @@
     if (value && opened && !readonly(flowOf(opened.id))) answer(opened.id, form.dataset.text, value)
   }
   function onBoardClick(e) {
+    if (window.QuestionDismiss?.handle(e)) return // a question's × or a dismissed question's Undo (question-dismiss.js)
     const t = e.target.closest('[data-ticket]')
     if (t) { e.stopPropagation(); return window.FactoryView?.gotoTicket(t.dataset.ticket) }
     if (e.target.closest('[data-dropped]')) { showDropped = !showDropped; return renderBoard() }
@@ -608,6 +609,8 @@
   window.document?.addEventListener('outputs:change', () => render())
 
   window.FlowsView = {
+    /** Read the flows again now (question-dismiss.js after a dismiss or an Undo); nothing while the page is not mounted. */
+    reload() { if (board) load() },
     /** The Flows page: the board (flows-page.js). */
     mount(boardEl) {
       if (board !== boardEl) {

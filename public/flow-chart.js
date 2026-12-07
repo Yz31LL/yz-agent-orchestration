@@ -137,7 +137,7 @@
     const cls = ['fc-node', `type-${n.type}`]
     if (n.status) cls.push(`st-${n.status}`)
     if ((d.pending || []).includes(n.id)) cls.push('pending')
-    if (n.type === 'ask' && n.answer == null) cls.push('waiting')
+    if (n.type === 'ask' && n.answer == null && !n.dismissedAt) cls.push('waiting') // a dismissed ask waits on no one
     const proof = d.proof?.[n.id]
     if (proof) cls.push(`proof-${proof}`)
     return esc(cls.join(' '))
@@ -166,13 +166,13 @@
   function askParts(flow, n, b, cy) {
     const parts = []
     const showEnv = n.env && n.env !== flow.env
-    if (n.answer == null && n.kind === 'text') {
+    if (n.answer == null && !n.dismissedAt && n.kind === 'text') {
       const w = NO_X + BTN_W - YES_X
       parts.push(`<g class="fc-type"><rect x="${b.x + YES_X}" y="${b.y + b.h / 2 - 9}" width="${w}" height="18" rx="9"/>` +
         `<text x="${b.x + YES_X + w / 2}" y="${cy}" text-anchor="middle">Answer…</text></g>`)
       return { parts, titleMax: YES_X - CLEAR - TITLE_X }
     }
-    if (n.answer == null) {
+    if (n.answer == null && !n.dismissedAt) {
       const btn = (val, label, x) =>
         `<g class="fc-ans" data-answer="${val}" data-node="${esc(n.id)}">` +
         `<rect x="${x}" y="${b.y + b.h / 2 - 9}" width="${BTN_W}" height="18" rx="9"/>` +
@@ -180,7 +180,7 @@
       parts.push(btn('yes', 'Yes', b.x + YES_X), btn('no', 'No', b.x + NO_X))
       return { parts, titleMax: YES_X - CLEAR - TITLE_X }
     }
-    const raw = n.answer === 'yes' ? 'Yes' : n.answer === 'no' ? 'No' : String(n.answer).slice(0, 20)
+    const raw = n.answer == null ? 'Dismissed' : n.answer === 'yes' ? 'Yes' : n.answer === 'no' ? 'No' : String(n.answer).slice(0, 20)
     const text = fit(raw, ANSWER_PX, 600, ANSWER_W)
     const end = b.x + b.w - END_PAD
     parts.push(`<text class="fc-answer" x="${end}" y="${cy}" text-anchor="end">${esc(text)}</text>`)
@@ -279,7 +279,7 @@
       while (queue.length) for (const id of next.get(queue.shift()) || []) if (!reason.has(id)) { reason.set(id, why); queue.push(id) }
     }
     const asks = flow.nodes.filter(n => n.type === 'ask')
-    spread(asks.filter(n => n.answer == null).map(n => n.id), PENDING.waiting)
+    spread(asks.filter(n => n.answer == null && !n.dismissedAt).map(n => n.id), PENDING.waiting)
     spread(asks.filter(n => n.answer === 'no').map(n => n.id), PENDING.no)
     return reason
   }

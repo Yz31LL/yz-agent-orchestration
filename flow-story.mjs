@@ -76,7 +76,7 @@ function derivedStory(flow) {
   const answered = nodes
     .filter(n => n?.type === 'ask' && n.answer != null)
     .sort((a, b) => String(b.answeredAt || '').localeCompare(String(a.answeredAt || '')))[0]
-  const open = nodes.find(n => n?.type === 'ask' && n.answer == null)
+  const open = nodes.find(n => n?.type === 'ask' && n.answer == null && !n.dismissedAt) // a dismissed ask is not to decide
   const you = answered
     ? derivedLine('You', answered.answeredIn === 'chat' ? `Answered in the chat: ${title(answered)}`
       : answered.kind === 'text' || !['yes', 'no'].includes(answered.answer)

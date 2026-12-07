@@ -265,6 +265,9 @@ const waitingNow = () => standingWaits(readWaits(), runningForWaits, tailAfter)
 useWaitingSessions(waitingNow)
 useSessionReplies({ replies: makeSessionReplies({ run: claudeRun }), nameOf: id => runningForWaits.find(x => x.sessionId === id)?.name || null })
 
+// The names and labels of the sessions running now (a live process, not a closed pinned agent): who a dismiss note may reach.
+const runningAgentNames = async () => (await liveSessions()).filter(s => !s.pinned).flatMap(s => [s.name, labelOf(s.name)]).filter(Boolean)
+
 /** Live sessions in the watched repo, from the harness's session registry. */
 async function liveSessions() {
   const sessions = []
@@ -971,7 +974,7 @@ const server = createServer(async (req, res) => {
     if (FACTORY_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) {
       // `fetched`: Send reuses the server's own fetch of origin when it is under a minute old (pr-routes.mjs)
       const fetched = remote => (remote === 'origin' && fetchState.ok ? fetchState.at : null)
-      if (await factoryRoute(req, res, url, { git, gh, push, port: PORT, fetched, relay, getStatus, pipelineConfig: CONFIG, onCompleted: learnRoute.completed })) return
+      if (await factoryRoute(req, res, url, { git, gh, push, port: PORT, fetched, relay, getStatus, pipelineConfig: CONFIG, onCompleted: learnRoute.completed, liveAgents: runningAgentNames })) return
     }
     if (await scriptRoute(req, res, url)) return
     if (await scriptContextRoute(req, res, url)) return
