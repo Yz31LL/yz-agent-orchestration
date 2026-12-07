@@ -143,7 +143,7 @@ test("Undo posts /undismiss, and the toast's Undo is wired in notify.js", async 
   assert.equal(await window.QuestionDismiss.undo('checkout', 'n1'), true)
   assert.deepEqual(posts, [['/api/flows/checkout/undismiss', { node: 'n1' }]])
   const notify = read('notify.js')
-  assert.match(notify, /'undismiss', 'event'\]/)
+  assert.match(notify, /const KINDS = \[[^\]]*'undismiss'/)
   assert.match(notify, /case 'undismiss': return window\.QuestionDismiss\?\.undo\(a\.flowId, a\.nodeId\)/)
 })
 

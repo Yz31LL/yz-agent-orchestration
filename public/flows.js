@@ -48,6 +48,7 @@
   let gen = 0
   let data = { flows: [], invalid: [] }
   let showDropped = false
+  let confirmStale = false // the inline Close stale flows question is showing
   /** the opened flow: its id, the node in the drawer, and what was last drawn (to redraw only on change) */
   let opened = null
   /** A card whose Delete waits on the server's question: { id, message } (FlowBoard.card shows it inline) */
@@ -167,15 +168,21 @@
       return `<div class="fl-group"><h3 class="fl-group-h">${esc(a)} <span class="faint">· ${list.length}</span></h3><div class="fl-cards">${list.map(card).join('')}</div></div>`
     })
     const bad = data.invalid || []
+    const staleN = window.FlowBoard.closable(data.flows).length // open or blocked flows untouched for over STALE_DAYS
+    if (!staleN) confirmStale = false
+    const staleBar = window.FlowStale?.barHtml(staleN, { confirming: confirmStale }) || ''
+    const staleFocus = document.activeElement?.closest?.('.fl-stale') ? (confirmStale ? '[data-stale-keep]' : '[data-stale-open]') : '' // a poll's redraw keeps the focus there
     // The page head says `Flows · N` (flows-page.js), so the board has no title of its own.
     board.innerHTML = `<section class="fl-board">
         ${dropped.length ? `<div class="section-head fl-board-head"><button type="button" class="link fl-dropped-t" data-dropped aria-pressed="${showDropped}" title="Show the dropped flows">Show dropped</button></div>` : ''}
+        ${staleBar}
         ${groups.join('') || '<p class="small faint fl-none">No open flows. <button type="button" class="help" aria-label="How flows start">?</button></p>'}
         ${done.length ? `<div class="fl-group"><h3 class="fl-group-h">Done <span class="faint">· ${done.length}</span></h3><div class="fl-smalls">${done.map(small).join('')}</div></div>` : ''}
         ${showDropped && dropped.length ? `<div class="fl-group"><h3 class="fl-group-h">Dropped <span class="faint">· ${dropped.length}</span></h3><div class="fl-smalls">${dropped.map(small).join('')}</div></div>` : ''}
         ${bad.length ? `<p class="small warn">Could not read ${bad.map(b => `${esc(b.id)} (${esc((b.problems || []).join('; '))})`).join(', ')}</p>` : ''}
         ${window.FlowTrash.linksHtml(data.counts)}
       </section>`
+    if (staleFocus) board.querySelector(staleFocus)?.focus()
     window.FlowBoard.fit(board) // each story line on one line, cut at a word
     window.Help.attach(board.querySelector('.fl-none .help'), NO_FLOWS_HELP)
     window.Motion.enterList(board, '.fl-card, .fl-small') // the first render with cards only, never a poll
@@ -403,6 +410,10 @@
     const t = e.target.closest('[data-ticket]')
     if (t) { e.stopPropagation(); return window.FactoryView?.gotoTicket(t.dataset.ticket) }
     if (e.target.closest('[data-dropped]')) { showDropped = !showDropped; return renderBoard() }
+    // Close stale flows: ask inline first, Keep them takes the focus (the safe choice); confirming sends one request
+    if (e.target.closest('[data-stale-open]')) { confirmStale = true; renderBoard(); return board.querySelector('[data-stale-keep]')?.focus() }
+    if (e.target.closest('[data-stale-keep]')) { confirmStale = false; renderBoard(); return board.querySelector('[data-stale-open]')?.focus() }
+    if (e.target.closest('[data-stale-confirm]')) { confirmStale = false; renderBoard(); return void window.FlowStale.close() }
     if (e.target.closest('[data-close]')) return close()
     const act = e.target.closest('[data-card-archive], [data-card-delete], [data-card-cancel]') // a card's own Archive and Delete
     if (act) return void cardAction(act)
@@ -474,6 +485,8 @@
     load()
   }
   function onBoardKey(e) {
+    // Escape on the Close stale flows question is Keep them
+    if (e.key === 'Escape' && confirmStale && !opened) { confirmStale = false; renderBoard(); return board.querySelector('[data-stale-open]')?.focus() }
     // The tabs: Left and Right move along Output, Status and Process, wrapping (the ARIA tabs pattern).
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest('.fl-tabs [data-view]')) return setView(window.FlowTabs.step(view, e.key === 'ArrowRight' ? 1 : -1), true)
     if (e.key !== 'Enter' || e.target.closest('button, input, select, textarea')) return

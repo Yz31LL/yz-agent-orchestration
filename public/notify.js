@@ -310,7 +310,8 @@
   // re-creates what it does: ONE place for the toast and the panel.
   // restore and unarchive are the Undo on the Flows page's own toasts (flow-trash.js), never an alert from a poll
   // undismiss is the Undo on a dismissed question's toast (question-dismiss.js), never an alert from a poll
-  const KINDS = ['answer', 'open', 'retry', 'tickets', 'drawer', 'restore', 'unarchive', 'undismiss', 'event']
+  // reopen-stale is the Undo on Close stale flows' toast (flow-stale.js), never an alert from a poll
+  const KINDS = ['answer', 'open', 'retry', 'tickets', 'drawer', 'restore', 'unarchive', 'undismiss', 'reopen-stale', 'event']
   const act = (label, kind, flowId, nodeId) => ({ label, kind, flowId, nodeId })
   function runAction(a) {
     switch (a.kind) {
@@ -324,6 +325,7 @@
       case 'restore': return window.FlowTrash?.restore(a.flowId)
       case 'unarchive': return window.FlowTrash?.unarchive(a.flowId)
       case 'undismiss': return window.QuestionDismiss?.undo(a.flowId, a.nodeId)
+      case 'reopen-stale': return window.FlowStale?.reopen(a.ids)
       // a feature's own button, still plain data ({ name, key }): the feature listens and finds what the name means
       // now, so a button replayed from the history after a reload acts on fresh data (detect-watch.js: detect-add)
       case 'event': return document.dispatchEvent(new CustomEvent('notify:action', { detail: a }))

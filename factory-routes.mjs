@@ -25,6 +25,7 @@
 //   POST /api/flows/<id>/undismiss     { node }: the Undo, the ask waits again as before (409 when it is not dismissed)
 //   POST /api/flows/<id>/verify        { node, verified }, the user's tick
 //   POST /api/flows/<id>/status        { node, status } (after an ask: then relay.queueStatus), or { status } for the flow
+//   POST /api/flows/close-stale { olderThanDays }; POST /api/flows/reopen-stale { ids }: close flows untouched that long, and Undo (stale-routes.mjs)
 //   POST /api/flows/<id>/drop          flow status `dropped`
 //   POST /api/flows/<id>/deliver       { node }: relay.deliverNow, returns { ok, error? }
 //   GET  /api/human; POST /api/flows/<id>/hand { step, done }; POST /api/flows/<id>/request-hand { note? };
@@ -101,6 +102,7 @@ import { requestText } from './relay.mjs'
 import { sinceRoute } from './since.mjs'
 import { readSpend } from './spend.mjs'
 import { listTrash } from './trash.mjs'
+import { closeStaleRoute, reopenStaleRoute } from './stale-routes.mjs' // close stale flows and its Undo
 import { archiveList, archiveRoute, deleteRoute, purgeRoute, restoreRoute, trashedFlow } from './trash-routes.mjs'
 
 const SLUG = /^[a-z0-9-]+$/
@@ -186,6 +188,8 @@ export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CO
     if (p === '/api/chat/new' && post) return json(res, 200, chatNew({ fork: (await body(req))?.fork === true })), true
 
     if (p === '/api/flows' && !post) return json(res, 200, flowList(q)), true
+    if (p === '/api/flows/close-stale' && post) return send(res, closeStaleRoute(await body(req))), true
+    if (p === '/api/flows/reopen-stale' && post) return send(res, reopenStaleRoute(await body(req))), true
     if (flowPath && !SLUG.test(id)) return json(res, 400, { error: 'Flow id must match /^[a-z0-9-]+$/.' }), true
     const trashed = flowPath && trashedFlow(id, !action && !post)
     if (trashed) return send(res, trashed), true
