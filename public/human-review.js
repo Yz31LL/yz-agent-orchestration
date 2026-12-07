@@ -92,9 +92,12 @@
     const steps = i.kind === 'ticket'
       ? `<div class="hr-next"><span class="hr-next-t">No one has written the steps yet.</span><button type="button" class="hr-steps" data-hr-steps="${esc(i.ticketId)}">Ask for steps</button></div>`
       : ''
-    return `<li class="hr-row k-${esc(i.kind)}"><div class="hr-top"><button type="button" class="link hr-title" ${open} title="${label}">${esc(i.title)}</button>` +
+    // a question row has the × in its top right corner (question-dismiss.js): dismissed without an answer, with Undo
+    const Q = i.kind === 'ask' && i.ask ? window.QuestionDismiss : null
+    const x = Q ? Q.button(i.flowId, i.nodeId, i.ask.title) : ''
+    return `<li class="hr-row k-${esc(i.kind)}${x ? ' has-dismiss' : ''}">${x}<div class="hr-top"><button type="button" class="link hr-title" ${open} title="${label}">${esc(i.title)}</button>` +
       `<span class="hr-meta">${meta.join('<span aria-hidden="true">·</span>')}</span></div>` +
-      (ask ? `${ask}<p class="hr-why"><span class="hr-why-k">Why?</span> ${esc(i.reason)}</p>` : `<p class="hr-why">${esc(i.reason)}</p>`) + steps + replyHtml(i) + '</li>'
+      (ask ? `${ask}<p class="hr-why"><span class="hr-why-k">Why?</span> ${esc(i.reason)}</p>` : `<p class="hr-why">${esc(i.reason)}</p>`) + steps + replyHtml(i) + (Q ? Q.error(i.flowId, i.nodeId) : '') + '</li>'
   }
 
   /**
@@ -340,6 +343,7 @@
   // a node (pipeline-view.js listens on the whole diagram, and an ask button carries data-node).
   box.addEventListener('click', async e => {
     e.stopPropagation()
+    if (window.QuestionDismiss?.handle(e)) return // a question row's ×
     if (onReply(e)) return
     const t = e.target
     const chip = t.closest('[data-hr-chip]')

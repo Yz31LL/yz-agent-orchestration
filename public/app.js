@@ -184,7 +184,9 @@ async function load(force) {
     // This poll runs on every page, but the chip belongs to the page showing: only Home and
     // Agents show this data, so elsewhere a failure says nothing (the next poll tries again).
     const view = window.Shell.current?.view
-    if (view === 'home' || view === 'agents') window.Shell.setStatus(`<span class="warn">Could not load: ${esc(e.message)}</span>`)
+    // the raw answer stays out of the page: plain words here, the detail in the console
+    globalThis.console?.error?.('Could not load /api/status', e)
+    if (view === 'home' || view === 'agents') window.Shell.setStatus('<span class="warn">Could not load. Refresh tries again.</span>')
   } finally {
     btn.disabled = false
     btn.textContent = 'Refresh'

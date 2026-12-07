@@ -56,7 +56,7 @@
    * what is blocked, else the latest line the agent wrote, else the first the dashboard made from the steps.
    */
   function rawLine(f) {
-    const ask = (f.nodes || []).find(n => n.type === 'ask' && n.answer == null)
+    const ask = (f.nodes || []).find(n => n.type === 'ask' && n.answer == null && !n.dismissedAt)
     if (ask) return `To decide: ${String(ask.title || '').trim()}`
     const stuck = (f.nodes || []).find(n => n.status === 'blocked')
     if (stuck) return `Blocked: ${String(stuck.title || '').trim()}`
@@ -178,5 +178,12 @@
   const otherAnswer = (n, key) =>
     `<form class="fl-text fl-other" data-text="${esc(n.id)}"><input name="answer" data-key="${esc(key)}" placeholder="Or write your own answer" required aria-label="Or write your own answer"><button type="submit">Save</button></form>`
 
-  window.FlowBoard = { card, small, acts, askControls, choiceButtons, otherAnswer, groups, storyLine, state, clip, fit, shown }
+  const DAY_MS = 86_400_000
+  const STALE_DAYS = 3 // untouched longer than this, an open or blocked flow is stale and Close stale flows offers to close it
+  /** Untouched for more than `days` (a time that cannot be read counts as old). */
+  const untouched = (f, days, now = Date.now()) => !(Date.parse(f.updatedAt || '') >= now - days * DAY_MS)
+  /** The stale flows Close stale flows would close: open or blocked, on the board, untouched for more than STALE_DAYS. */
+  const closable = (flows, now = Date.now()) => shown(flows).filter(f => (f.status === 'open' || f.status === 'blocked') && untouched(f, STALE_DAYS, now))
+
+  window.FlowBoard = { card, small, acts, askControls, choiceButtons, otherAnswer, groups, storyLine, state, clip, fit, shown, STALE_DAYS, untouched, closable }
 })()

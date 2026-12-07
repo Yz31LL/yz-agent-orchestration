@@ -30,6 +30,9 @@
 // So does a QA failure going back to its producer (`queueRework`, qa-rework.mjs): one line per flow,
 // sent to `qa.rework.to` (not necessarily the flow's agent), stamped as `qa.rework.sentAt` or `.error`,
 // and marked by the startup sweep like a request when the restart lost it.
+// So does the user's dismiss of a question (`queueDismissed`, factory-routes.mjs, only while the asker's session
+// still runs): one line telling the agent to treat it as closed. It is NOT an answer: nothing is stamped on the
+// node (no sentAt, no deliveryError), a failed delivery is only logged, and an ask undone before the batch goes is skipped.
 //
 // ⚠️ NO PAID TURN FOR NOBODY (QA, 2026-11-26): before any turn, `present(agent)` is asked whether that agent has a
 // session open (server.mjs: a live, not pinned-and-closed, session by that name or label). With none, the turn does
@@ -217,6 +220,11 @@ function deletedLine(flow) {
   return `The user deleted the flow ${quoted(flow.title)} (${flow.id}). Stop work on it and do not write to it again. It is in the flow archive, and only the user can restore it.`
 }
 
+/** One line for a question the user dismissed (queueDismissed): it is closed, not answered. */
+function dismissedLine(flow, node) {
+  return `The user dismissed your question ${quoted(node.title)} (flow ${flow.id}). Treat it as closed and do not act on it.`
+}
+
 /**
  * The relay turn's prompt around ready-made `lines`: send them to the session named `agent` as ONE message.
  * buildPrompt uses it for the flow lines; the phone's message to the coordinator (phone-talk.mjs) uses it for its
@@ -232,7 +240,7 @@ export function messagePrompt(agent, lines) {
 
 /** The relay turn's prompt for `agent`; `entries` is [{ flow, node?, status?, request?, note?, question?, term?, sentence?, deleted? }], one line each in the message. */
 export function buildPrompt(agent, entries) {
-  return messagePrompt(agent, entries.map(e => (e.deleted ? deletedLine(e.flow) : e.rework ? reworkLine(e.flow, CONFIG.pipeline.qa) : e.question ? questionLine(e.flow, e.term, e.sentence) : e.hand ? handText(e.flow, e.note) : e.request ? requestText(e.flow, e.note) : e.status ? statusLine(e.flow, e.node) : askLine(e.flow, e.node))))
+  return messagePrompt(agent, entries.map(e => (e.deleted ? deletedLine(e.flow) : e.dismissed ? dismissedLine(e.flow, e.node) : e.rework ? reworkLine(e.flow, CONFIG.pipeline.qa) : e.question ? questionLine(e.flow, e.term, e.sentence) : e.hand ? handText(e.flow, e.note) : e.request ? requestText(e.flow, e.note) : e.status ? statusLine(e.flow, e.node) : askLine(e.flow, e.node))))
 }
 
 // ═══ Result handling ═══
@@ -298,6 +306,15 @@ function lookupStatus(flowId, nodeId) {
   return { flow, node, status: true }
 }
 
+/** The flow and its dismissed ask, read fresh; throws a one-line reason when either is gone or the dismiss was undone. */
+function lookupDismissed(flowId, nodeId) {
+  const flow = readFlow(flowId)
+  if (!flow) throw new Error(`Flow ${flowId} is gone`)
+  const node = (flow.nodes || []).find(n => n.id === nodeId)
+  if (node?.type !== 'ask' || !node.dismissedAt) throw new Error(`Node ${nodeId} in flow ${flowId} is no longer dismissed`)
+  return { flow, node, dismissed: true }
+}
+
 /** The flow, read fresh, for a request for test steps; throws a one-line reason when it is gone. */
 function lookupRequest(flowId, note) {
   const flow = readFlow(flowId)
@@ -327,6 +344,7 @@ const lookupItem = ({ flowId, nodeId, kind, note, term, sentence, title }) =>
   kind === 'deleted' ? { flow: { id: flowId, title }, deleted: true }
     : kind === 'rework' ? lookupRework(flowId)
     : kind === 'status' ? lookupStatus(flowId, nodeId)
+    : kind === 'dismissed' ? lookupDismissed(flowId, nodeId)
     : kind === 'request' ? lookupRequest(flowId, note)
     : kind === 'hand' ? lookupHand(flowId, note)
     : kind === 'question' ? lookupQuestion(flowId, term, sentence)
@@ -351,8 +369,8 @@ function stamp(entries, outcome, at) {
       if (!flow) continue
       let changed = false
       for (const entry of list) {
-        const { node: sent, status, request, question, deleted, requestedAt, rework, hand } = entry
-        if (status || question || deleted) continue // a status line, a question or a delete has no delivery record on the flow
+        const { node: sent, status, request, question, deleted, dismissed, requestedAt, rework, hand } = entry
+        if (status || question || deleted || dismissed) continue // a status line, a question, a delete or a dismiss has no delivery record on the flow
         if (rework) {
           changed = stampRework(flow, entry, outcome, at) || changed
           continue
@@ -392,11 +410,11 @@ function stamp(entries, outcome, at) {
 // ═══ The queue ═══
 
 /**
- * makeRelay({ run, now?, delayMs?, present?, waitMs? }) -> { queue, queueStatus, queueRequest, queueQuestion, queueDeleted, queueRework, drop, deliverNow, status, sweep, hold, release, health }.
+ * makeRelay({ run, now?, delayMs?, present?, waitMs? }) -> { queue, queueDismissed, queueStatus, queueRequest, queueQuestion, queueDeleted, queueRework, drop, deliverNow, status, sweep, hold, release, health }.
  * `run(prompt)` resolves { ok, out, err }; it may reject, which counts as a failure.
  */
 export function makeRelay({ run, now = () => new Date().toISOString(), delayMs = DEFAULT_DELAY_MS, present = null, waitMs = DEFAULT_WAIT_MS }) {
-  /** agent -> { items: [{ flowId, nodeId, kind: 'answer' | 'status' | 'request' | 'question' | 'deleted' | 'rework', note?, term?, sentence?, title? }], timer } */
+  /** agent -> { items: [{ flowId, nodeId, kind: 'answer' | 'status' | 'request' | 'question' | 'deleted' | 'dismissed' | 'rework', note?, term?, sentence?, title? }], timer } */
   const batches = new Map()
   let running = 0
   let last = null
@@ -502,6 +520,8 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
         outcome = judge(r)
         noteTurn(agent, outcome)
       }
+      // a dismiss note is best effort: its failure is only logged here, never stored on the ask
+      if (!outcome.ok && entries.some(e => e.dismissed)) console.error(`relay: a dismiss note to ${agent} was not delivered: ${outcome.error}`)
       return record(outcome, stamp(entries, outcome, now()))
     } catch (err) {
       return record(fail(err?.message || String(err)))
@@ -543,6 +563,8 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
 
   /** Queue an answered ask for its agent. */
   const queue = (flowId, nodeId) => enqueue(flowId, nodeId, 'answer')
+  /** Queue the note that the user dismissed an ask; only for a session still running (factory-routes.mjs dismiss). */
+  const queueDismissed = (flowId, nodeId) => enqueue(flowId, nodeId, 'dismissed')
   /** Queue a status the user set on a step or check after an ask; the line reads the status when the batch goes. */
   const queueStatus = (flowId, nodeId) => enqueue(flowId, nodeId, 'status')
   /** Queue the user's request for manual test steps on a flow, with their optional note; it batches like the rest. */
@@ -658,5 +680,5 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
     return marked
   }
 
-  return { queue, queueStatus, queueRequest, queueHandRequest, queueQuestion, queueDeleted, queueRework, drop, deliverNow, status, sweep, hold, release, health }
+  return { queue, queueDismissed, queueStatus, queueRequest, queueHandRequest, queueQuestion, queueDeleted, queueRework, drop, deliverNow, status, sweep, hold, release, health }
 }

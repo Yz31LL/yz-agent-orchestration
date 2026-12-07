@@ -226,10 +226,8 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; font-feature-set
 /* Zoom controls (flow-zoom.js): stroked icons. */
 .zoombox svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Switching theme cross-fades the colours for a moment (theme.js adds the class). */
-.theme-fade, .theme-fade *, .theme-fade *::before, .theme-fade *::after {
-  transition: background-color .28s ease, color .28s ease, border-color .28s ease, fill .28s ease, stroke .28s ease, box-shadow .28s ease !important;
-}
+/* Switching theme cross-fades the whole page as one picture (theme.js, a view transition); off under reduced motion. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .25s; animation-timing-function: ease; }
 
 main { padding: 24px 32px 56px; }
 .banners:empty { display: none; }
@@ -571,7 +569,7 @@ svg.axis .tick { stroke: var(--line-strong); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
-  .theme-fade, .theme-fade *, .theme-fade *::before, .theme-fade *::after { transition: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 }
 
 /* The cursor spotlight (glow.js): a soft light under the pointer and a brighter ring at the card edge. */
@@ -581,3 +579,17 @@ svg.axis .tick { stroke: var(--line-strong); }
   background: radial-gradient(360px circle at var(--gx) var(--gy), var(--spot), transparent 65%);
 }
 [data-glow].glowing { border-color: color-mix(in srgb, var(--glow) 55%, var(--line)); }
+
+/* Dismiss a question: the quiet × in the top right corner of every open question (question-dismiss.js).
+   A 32px hit area; the question's first line is padded so its text never runs under it. */
+.hr-row.has-dismiss, .st-ask.has-dismiss, .sv-ask.has-dismiss { position: relative; }
+.q-dismiss { position: absolute; top: 4px; right: 4px; display: inline-grid; place-items: center; width: 32px; height: 32px; min-width: 32px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); }
+.q-dismiss:hover { background: var(--inset); border-color: transparent; color: var(--ink); }
+.q-dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.q-dismiss[aria-disabled="true"] { cursor: progress; }
+.q-dismiss .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: q-dismiss-spin .8s linear infinite; }
+@keyframes q-dismiss-spin { to { transform: rotate(360deg); } }
+.hr-row.has-dismiss > .q-dismiss { top: 3px; right: 0; }
+.hr-row.has-dismiss > .hr-top, .st-ask.has-dismiss .st-did, .sv-ask.has-dismiss > .sv-row-head { padding-right: 40px; }
+.q-dismiss-error { margin: 4px 0 0; color: var(--bad); font-size: 13px; }
+.fl-answered.ans-dismissed b { color: var(--muted); }

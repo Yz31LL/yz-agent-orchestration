@@ -25,7 +25,7 @@ export function openAsksNote(flows, name, cli) {
   const open = []
   for (const f of flows || []) {
     if (CLOSED.has(f?.status) || f?.archivedAt || String(f?.agent || '').trim().toLowerCase() !== me) continue
-    for (const n of f.nodes || []) if (n?.type === 'ask' && n.answer == null) open.push(`- ${f.id} ${n.id}: ${clip(String(n.title || '').replace(/\s+/g, ' ').trim(), TITLE_MAX)} (${choices(n)})`)
+    for (const n of f.nodes || []) if (n?.type === 'ask' && n.answer == null && !n.dismissedAt) open.push(`- ${f.id} ${n.id}: ${clip(String(n.title || '').replace(/\s+/g, ' ').trim(), TITLE_MAX)} (${choices(n)})`) // a dismissed question no longer waits (flows.mjs isOpenAsk)
   }
   if (!open.length) return ''
   const more = open.length > LIST_MAX ? `\n…and ${open.length - LIST_MAX} more.` : ''

@@ -19,8 +19,13 @@
 //   GET /api/flows/<id> on a deleted id: the flow, read-only, with deletedAt; any other flow route on it: 404
 //   { error: '<id> was deleted: it is in the flow archive.' }
 //   POST /api/flows/<id>/answer        { node, answer, note? }, then relay.queue
+//   POST /api/flows/<id>/dismiss       { node }: the user dismisses an open ask (404 unknown flow or node, 409 not an open
+//                                      ask); a flow that is only a question is dropped with it. When the asker's session
+//                                      is still running (deps.liveAgents), relay.queueDismissed sends it one note
+//   POST /api/flows/<id>/undismiss     { node }: the Undo, the ask waits again as before (409 when it is not dismissed)
 //   POST /api/flows/<id>/verify        { node, verified }, the user's tick
 //   POST /api/flows/<id>/status        { node, status } (after an ask: then relay.queueStatus), or { status } for the flow
+//   POST /api/flows/close-stale { olderThanDays }; POST /api/flows/reopen-stale { ids }: close flows untouched that long, and Undo (stale-routes.mjs)
 //   POST /api/flows/<id>/drop          flow status `dropped`
 //   POST /api/flows/<id>/deliver       { node }: relay.deliverNow, returns { ok, error? }
 //   GET  /api/human; POST /api/flows/<id>/hand { step, done }; POST /api/flows/<id>/request-hand { note? };
@@ -58,11 +63,12 @@
 //   GET  /api/spend                    { today, byKind, recent }: what the dashboard's own turns cost today (spend.mjs), unrounded
 //
 // `onCompleted(id)` (optional) hears each Completed that set the mark: the Learn retrospective (learn-wiring.mjs).
-// `deps` is { git, gh?, push?, pr?, port?, fetched?, relay, explain?, learn?, getStatus }: server.mjs's
+// `deps` is { git, gh?, push?, pr?, port?, fetched?, relay, explain?, learn?, getStatus, liveAgents? }: server.mjs's
 // git, gh and push runners, the Send settings and the port (config.mjs, by default) and when the server
 // last fetched a remote, the answer relay, the explainer and the glossary learner (explain.mjs's and
 // learn.mjs's by default; tests pass stubs) and the cached /api/status build (for the Since
-// digest's commits).
+// digest's commits). `liveAgents()` resolves the names of the Claude sessions running now (server.mjs liveSessions);
+// without it a dismiss tells no one.
 // Every route that changes a flow re-reads the file first and writes it through
 // writeFlow, so it never works on a copy from an earlier request. A mutator that
 // throws (bad answer, unknown node) becomes a 400 { error } and nothing is written.
@@ -85,7 +91,7 @@ import { askTermRoute, explainRoute, learnRoute, listGlossary, removeRoute, term
 import { learnTerms } from './learn.mjs'
 import { originAllowed } from './local-origin.mjs'
 import { prGet, prRefresh, prSend } from './pr-routes.mjs'
-import { applyAnswer, applyVerify, derive, EVIDENCE_DIR, FLOW_STATUS, followsAnAsk, listFlows, readFlow, setNodeStatus, validateFlow, writeFlow } from './flows.mjs'
+import { applyAnswer, applyDismiss, applyUndismiss, applyVerify, derive, EVIDENCE_DIR, FLOW_STATUS, followsAnAsk, listFlows, readFlow, setNodeStatus, validateFlow, writeFlow } from './flows.mjs'
 import { withRoute } from './flow-route.mjs'
 import { pipelineGraph } from './pipeline.mjs'
 import { pipelineGet, qaGet } from './pipeline-routes.mjs'
@@ -96,6 +102,7 @@ import { requestText } from './relay.mjs'
 import { sinceRoute } from './since.mjs'
 import { readSpend } from './spend.mjs'
 import { listTrash } from './trash.mjs'
+import { closeStaleRoute, reopenStaleRoute } from './stale-routes.mjs' // close stale flows and its Undo
 import { archiveList, archiveRoute, deleteRoute, purgeRoute, restoreRoute, trashedFlow } from './trash-routes.mjs'
 
 const SLUG = /^[a-z0-9-]+$/
@@ -157,7 +164,7 @@ const sameOrigin = (req, port) => !req.headers.origin || originAllowed(req.heade
 const USER_ONLY = new Set(['hand', 'senior-release', 'complete'])
 const pageOrigin = (req, port) => !!req.headers.origin && originAllowed(req.headers.origin, port)
 
-export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CONFIG.port, fetched, relay, explain = explainTurn, learn = learnTerms, getStatus, settings, pipelineConfig = null, onCompleted = () => {} } = {}) {
+export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CONFIG.port, fetched, relay, explain = explainTurn, learn = learnTerms, getStatus, settings, pipelineConfig = null, onCompleted = () => {}, liveAgents = async () => [] } = {}) {
   const p = url.pathname
   const q = url.searchParams
   const post = req.method === 'POST'
@@ -181,6 +188,8 @@ export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CO
     if (p === '/api/chat/new' && post) return json(res, 200, chatNew({ fork: (await body(req))?.fork === true })), true
 
     if (p === '/api/flows' && !post) return json(res, 200, flowList(q)), true
+    if (p === '/api/flows/close-stale' && post) return send(res, closeStaleRoute(await body(req))), true
+    if (p === '/api/flows/reopen-stale' && post) return send(res, reopenStaleRoute(await body(req))), true
     if (flowPath && !SLUG.test(id)) return json(res, 400, { error: 'Flow id must match /^[a-z0-9-]+$/.' }), true
     const trashed = flowPath && trashedFlow(id, !action && !post)
     if (trashed) return send(res, trashed), true
@@ -193,6 +202,8 @@ export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CO
     if (trashAction === 'purge' && post) return send(res, purgeRoute(trashId)), true
     if (flowPath && !action && !post) return showFlow(res, id), true
     if (action === 'answer' && post) return answer(res, id, await body(req), relay), true
+    if (action === 'dismiss' && post) return await dismiss(res, id, await body(req), relay, liveAgents), true
+    if (action === 'undismiss' && post) return undismiss(res, id, await body(req)), true
     if (action === 'verify' && post) return verify(res, id, await body(req)), true
     if (action === 'status' && post) return status(res, id, await body(req), relay), true
     if (action === 'drop' && post) return changeFlow(res, id, f => ((f.status = 'dropped'), f)), true
@@ -314,6 +325,28 @@ function changeFlow(res, id, change) {
 /** The user's answer; a real one (not a reopen to null) is queued for the agent. */
 function answer(res, id, b, relay) {
   if (changeFlow(res, id, f => applyAnswer(f, b.node, b.answer, b.note ?? undefined)) && b.answer !== null) relay.queue(id, b.node)
+}
+
+/**
+ * The user dismisses an open ask. Not an answer: nothing is relayed as one. When the asker's session is still
+ * running, the relay sends it one note to treat the question as closed; an ended session hears nothing, and a
+ * failed lookup is only logged, never shown or stored.
+ */
+async function dismiss(res, id, b, relay, liveAgents) {
+  let agent = ''
+  if (!changeFlow(res, id, f => ((agent = String(f.agent || '')), applyDismiss(f, b?.node)))) return
+  try {
+    const me = agent.trim().toLowerCase()
+    const running = (await liveAgents()).some(name => String(name || '').trim().toLowerCase() === me)
+    if (me && running && agent !== CONFIG.factory.chat.name) relay.queueDismissed(id, b.node)
+  } catch (err) {
+    console.error(`dismiss: could not check whether ${agent} is still running: ${err?.message || err}`)
+  }
+}
+
+/** The Undo of a dismiss: the ask waits again, and nothing is sent to anyone. */
+function undismiss(res, id, b) {
+  changeFlow(res, id, f => applyUndismiss(f, b?.node))
 }
 
 /** The user's tick: the only way `verified` is ever set ({ by: 'you' }, see applyVerify). */

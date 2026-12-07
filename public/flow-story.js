@@ -59,9 +59,12 @@
         ? board.choiceButtons(n) + board.otherAnswer(n, `story:${flowId}:${n.id}:other`)
         : `<button type="button" class="fl-yes" data-answer="yes" data-node="${esc(n.id)}" title="${esc(n.yes || '')}">Yes</button>` +
           `<button type="button" class="fl-no" data-answer="no" data-node="${esc(n.id)}" title="${esc(n.no || '')}">No</button>`
-    return `<li class="st-line st-ask" data-ask="${esc(n.id)}"><span class="st-who st-you">You</span><div class="st-text">` +
+    // the × in the line's top right corner dismisses the question without answering it (question-dismiss.js)
+    const Q = window.QuestionDismiss
+    const x = Q ? Q.button(flowId, n.id, n.title) : ''
+    return `<li class="st-line st-ask${x ? ' has-dismiss' : ''}" data-ask="${esc(n.id)}">${x}<span class="st-who st-you">You</span><div class="st-text">` +
       `<p class="st-did">To decide: ${chips(esc(n.title))}</p>${window.FlowDrawer.why(n.why, { cls: 'st-why' })}` +
-      `<div class="st-answer">${controls}</div></div></li>`
+      `<div class="st-answer">${controls}</div>${Q ? Q.error(flowId, n.id) : ''}</div></li>`
   }
 
   function html(c) {

@@ -42,6 +42,10 @@ svg.fc .fc-type text { font-size: 11px; font-weight: 600; fill: var(--muted); }
 /* ─── the board ─── */
 .fl-board { margin-bottom: 22px; }
 .fl-board-head { justify-content: flex-end; }
+/* Close stale flows (flow-stale.js): a quiet button above the open flows, and its inline question */
+.fl-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; }
+.fl-stale p { margin: 0; font-size: 14px; color: var(--ink-2); }
+.fl-stale-btn { color: var(--muted); font-size: 13px; min-height: 32px; }
 .fl-group { margin-bottom: 14px; }
 .fl-group-h { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); margin: 0 0 8px; }
 .fl-group-h .faint { font-weight: 400; margin-left: 4px; }

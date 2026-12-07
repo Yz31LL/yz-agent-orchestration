@@ -31,7 +31,7 @@ async function failedLoadOn(view) {
 test('a failed load on Home writes Could not load into the chip', async () => {
   const { statuses, refresh } = await failedLoadOn('home')
   assert.equal(statuses.length, 1)
-  assert.match(statuses[0][0], /Could not load: status build failed/)
+  assert.match(statuses[0][0], /Could not load\. Refresh tries again\./)
   assert.equal(refresh.disabled, false, 'Refresh is usable again')
 })
 
@@ -46,4 +46,11 @@ test('a failed load while Tickets, Flows or the Timeline shows leaves their chip
     assert.deepEqual(statuses, [], view)
     assert.equal(refresh.disabled, false, view)
   }
+})
+
+// Regression: the chip showed the server's raw answer (which can be a stack trace) after "Could not load:".
+test('a failed status load never shows the raw server text in the header, only the plain message', async () => {
+  const { statuses } = await failedLoadOn('home')
+  assert.doesNotMatch(statuses[0][0], /status build failed/)
+  assert.equal(statuses[0][0], '<span class="warn">Could not load. Refresh tries again.</span>')
 })

@@ -59,7 +59,7 @@
 
   /** A node title as a chart shows it: marked words without their brackets (an SVG label is not a chip). */
   const plain = s => (window.Terms ? window.Terms.plain(s) : String(s ?? ''))
-  const answerOf = n => n.answer == null ? '' : n.answer === 'yes' ? 'Yes' : n.answer === 'no' ? 'No' : clip(plain(n.answer), ANSWER)
+  const answerOf = n => n.answer == null ? (n.dismissedAt ? 'Dismissed' : '') : n.answer === 'yes' ? 'Yes' : n.answer === 'no' ? 'No' : clip(plain(n.answer), ANSWER)
 
   /** The shapes before any merge: one per ask, one or two per run of work. Each holds its flow nodes. */
   function shapes(flow) {
@@ -79,7 +79,7 @@
     for (const n of flow.nodes || []) {
       if (n.type === 'ask') {
         close()
-        out.push({ kind: 'decision', label: clip(plain(n.title), LABEL), cls: `dg-ask${n.answer == null ? ' dg-open' : ''}`, answer: answerOf(n), held: [n] })
+        out.push({ kind: 'decision', label: clip(plain(n.title), LABEL), cls: `dg-ask${n.answer == null && !n.dismissedAt ? ' dg-open' : ''}`, answer: answerOf(n), held: [n] })
       } else if (WORK.includes(n.type) && n.status !== 'skipped') (run ||= []).push(n)
     }
     close()
@@ -120,7 +120,7 @@
     const asks = held.filter(n => n.type === 'ask').length
     const steps = held.length - asks
     const label = steps && asks ? `${plural(steps, 'step')} and ${plural(asks, 'decision')}` : steps ? plural(steps, 'step') : plural(asks, 'decision')
-    const open = held.some(n => LEFT.includes(n.status) || (n.type === 'ask' && n.answer == null))
+    const open = held.some(n => LEFT.includes(n.status) || (n.type === 'ask' && n.answer == null && !n.dismissedAt))
     return [...list.slice(0, start), { kind: 'box', label, cls: `dg-merged ${open ? 'dg-left' : 'dg-done'}`, held }, ...list.slice(start + take)]
   }
 
