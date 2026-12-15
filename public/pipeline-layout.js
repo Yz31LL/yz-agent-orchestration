@@ -2,7 +2,8 @@
 // or count is written here, so a config with no producers, one, or five draws just as well.
 //
 //   ranks(graph)                  { id: layer }: the longest path from a node nothing points at, over every
-//                                 edge but `rework` (QA sending work back is the only way backwards)
+//                                 edge but `rework` (QA sending work back is the only way backwards) and
+//                                 `assist` (its helper takes its partner's layer: pipeline-rows.js)
 //   layout(graph, { width, rows }) { dir, width, height, nodes: [{ id, x, y, w, h, layer }],
 //                                 edges: [{ from, to, kind, label, d, head }], labels: [{ text, x, y, rotate,
 //                                 anchor, edges }] }; `rows` is how many ticket chips the boxes must hold
@@ -18,24 +19,23 @@
 //     gap before its target, each on a lane of its own. Arrows sharing a label and a target (every
 //     `no code changes`) carry that label once, on the outermost lane; so do return arrows sharing a label and
 //     a SOURCE (Security's `failed` back to every producer, pipeline.mjs), which also share ONE corridor lane, a
-//     bus that splits only in the gap before each producer, so a phone has room for them.
+//     bus that splits only in the gap before each producer, so a phone has room for them;
+//   - across to the box it sits beside (the chat agent's dashed `assists` to Human task): one short straight line
+//     over the gap between the two (pipeline-rows.js sideArrow).
 // Every box spreads the arrows on each side along that side, ordered by where their other end is, so no
 // two arrow heads share a point. Pure: no DOM, so test/pipeline-layout.test.mjs runs it in a vm.
 //
-// ═══ THE USER'S ROW ═══ A box that only `no code changes` lanes reach (every forward arrow into it is a skip: the
-// Human task box, and Senior after it, pipeline.mjs) sits level with the FIRST box that sends it work from the layer
-// before (Agent 1; Human task for Senior), so Agent 1 -> Human task -> Senior reads straight across one row. The
-// other boxes of its layer keep the place they would have alone (QA level with the middle producer, Security with
-// QA), moved past it only when they would touch it (alignRows). With one producer that may make the diagram one box
-// taller left to right; top to bottom (a phone) the width is fixed, so a layer that cannot fit that way is laid out as
-// before, the user's box first. The `no code changes` arrows into Human task carry ONE label, on the outermost lane.
+// ═══ THE USER'S ROW, AND BESIDE ═══ The Human task box sits level with Agent 1 (and Senior with it), and the chat
+// agent's box (Independent) sits right next to Human task, joined by a dashed `assists` arrow: an `assist` edge counts
+// for no layer, its helper takes its partner's (pipeline-rows.js, loaded before this file, says how and why). The
+// `no code changes` arrows into Human task carry ONE label, on the outermost lane.
 //
 // ═══ LABELS IN THE CLEAR ═══ Last, every label is moved, if it must, to a free spot (pipeline-labels.js, loaded
 // before this file). Security's returns end in the same arrowhead as QA's return to that producer (one arrival each).
 // Only labels move: the boxes and the arrows of a graph without Security stay exactly where they were.
 ;(() => {
   const LR = { pad: 12, wMin: 100, wMax: 200, gMin: 44, gPref: 64, gMax: 120, gc: 24 }
-  const TB = { pad: 8, wMin: 72, wMax: 220, roomy: 160, gm: 56, gc: 14, busRoom: 20 }
+  const TB = { pad: 8, wMin: 72, wMax: 220, roomy: 160, gm: 56, gc: 14, busRoom: 20, besideRoom: 20 }
   const HEAD_H = 36 // a box's name line
   const CHIP_H = 24 // one ticket chip
   const MIN_H = 48
@@ -77,74 +77,6 @@
     }
   }
 
-  /** id -> the ids in the layer before that send it work, for a box every forward arrow into which is a skip. */
-  function anchorsOf(nodes, edges, rank) {
-    const out = new Map()
-    for (const n of nodes) {
-      const ins = edges.filter(e => e.to === n.id && e.kind !== 'rework')
-      if (!ins.length || ins.some(e => e.kind !== 'skip')) continue
-      const near = ins.filter(e => rank.get(e.from) === rank.get(n.id) - 1).map(e => e.from)
-      if (near.length) out.set(n.id, near)
-    }
-    return out
-  }
-
-  /**
-   * THE USER'S ROW (see the head): each anchored box moves level with its first sender; the other boxes of its layer
-   * keep their place alone, else the nearest place that touches nothing, inside the cross span when there is one.
-   * Returns the cross span the boxes now need [lo, hi] (wider than before only left to right).
-   */
-  function alignRows(layers, box, anchors, { c0, crossSpan, gc, lr, crossOf, spanOf }) {
-    let lo = c0
-    let hi = c0 + crossSpan
-    for (const layer of layers) {
-      const pinned = layer.filter(n => anchors.has(n.id))
-      if (!pinned.length) continue
-      const placed = []
-      for (const n of pinned) {
-        const src = anchors.get(n.id).map(id => box.get(id)).sort((a, b) => a.c - b.c)[0]
-        const b = box.get(n.id)
-        // top to bottom (a phone) the box keeps its own row's width, starting under its sender: three producers share
-        // a narrow row, and the user's box must read whole (QA B-4: Huma…, 8 qu…)
-        const cs = lr ? src.cs : Math.max(src.cs, crossOf(layer.length))
-        const c = lr ? src.c : Math.max(c0, Math.min(src.c, c0 + crossSpan - cs)) // never past the width a phone has
-        Object.assign(b, { c, cs, mid: c + cs / 2 })
-        placed.push(b)
-      }
-      const rest = layer.filter(n => !anchors.has(n.id))
-      const cs = crossOf(layer.length)
-      const start = c0 + (crossSpan - (rest.length * cs + Math.max(0, rest.length - 1) * gc)) / 2
-      const clash = c => placed.some(p => c < p.c + p.cs + gc && p.c < c + cs + gc)
-      const inside = c => c >= c0 - 0.01 && c + cs <= c0 + crossSpan + 0.01
-      let fits = true
-      const spots = rest.map((n, i) => {
-        const want = start + i * (cs + gc)
-        const tries = [want, ...placed.flatMap(p => [p.c + p.cs + gc, p.c - gc - cs])]
-        const ok = tries.filter(c => !clash(c)).sort((a, b) => (inside(b) - inside(a)) || Math.abs(a - want) - Math.abs(b - want) || b - a)
-        const c = ok[0] ?? want
-        if (!inside(c)) fits = lr
-        placed.push({ c, cs })
-        return c
-      })
-      if (!fits) {
-        // top to bottom the width is fixed: lay the layer out as before, the user's box first
-        const all = [...pinned, ...rest]
-        const k = all.length
-        const w = crossOf(k)
-        const s0 = c0 + (crossSpan - spanOf(k)) / 2
-        all.forEach((n, i) => Object.assign(box.get(n.id), { c: s0 + i * (w + gc), cs: w, mid: s0 + i * (w + gc) + w / 2 }))
-        continue
-      }
-      rest.forEach((n, i) => Object.assign(box.get(n.id), { c: spots[i], cs, mid: spots[i] + cs / 2 }))
-      for (const n of layer) {
-        const b = box.get(n.id)
-        lo = Math.min(lo, b.c)
-        hi = Math.max(hi, b.c + b.cs)
-      }
-    }
-    return [lo, hi]
-  }
-
   /** The nodes with unique ids, and the edges whose ends both exist (no self loops), with their index in the graph. */
   function clean(graph) {
     const nodes = []
@@ -164,8 +96,9 @@
     return { nodes, edges }
   }
 
+  /** [rank, beside]: each node's layer, and helper id -> partner id (pipeline-rows.js: an assist edge counts for none). */
   function rankMap(nodes, edges) {
-    const fwd = edges.filter(e => e.kind !== 'rework')
+    const fwd = edges.filter(e => e.kind !== 'rework' && e.kind !== 'assist')
     const indeg = new Map(nodes.map(n => [n.id, 0]))
     for (const e of fwd) indeg.set(e.to, indeg.get(e.to) + 1)
     const rank = new Map()
@@ -183,12 +116,12 @@
     // a cycle the graph did not mark as rework: its nodes go after everything else, in node order
     let next = Math.max(-1, ...[...rank.entries()].filter(([id]) => queue.includes(id)).map(([, r]) => r)) + 1
     for (const n of nodes) if (!queue.includes(n.id)) rank.set(n.id, next++)
-    return rank
+    return [rank, window.PipelineRows.moveBeside(nodes, edges, rank)]
   }
 
   function ranks(graph) {
     const { nodes, edges } = clean(graph)
-    return Object.fromEntries(rankMap(nodes, edges))
+    return Object.fromEntries(rankMap(nodes, edges)[0])
   }
 
   // ─── geometry helpers ──────────────────────────────────────────────────────
@@ -233,28 +166,33 @@
 
   function layout(graph, { width = 1200, rows = 0 } = {}) {
     const { nodes, edges } = clean(graph)
-    const rank = rankMap(nodes, edges)
+    const [rank, beside] = rankMap(nodes, edges)
     const L = nodes.length ? Math.max(...rank.values()) + 1 : 0
     const layers = Array.from({ length: L }, () => [])
     for (const n of nodes) layers[rank.get(n.id)].push(n)
     const kMax = Math.max(1, ...layers.map(l => l.length))
     const H = nodeHeight(rows)
 
-    // what each edge is: to the next layer, back to the one before, or long (through a corridor)
-    for (const e of edges) {
-      const span = rank.get(e.to) - rank.get(e.from)
-      e.span = span
-      e.type = span === 1 ? 'adj' : span === -1 ? 'ret' : 'long'
-      e.side = e.kind === 'skip' ? 'neg' : 'pos'
-    }
-    // a return bus: Security sends work back to every producer along one corridor lane (below)
-    const hasBus = edges.some(e => e.kind === 'rework' && e.type === 'long')
     // left to right when every layer gets a column of at least WMIN, else top to bottom
     const availLR = width - 2 * LR.pad
     // a roomy gap first (its arrow labels read whole), narrowed to the minimum before the boxes go below WMIN
     const widthAt = gap => Math.min(LR.wMax, Math.floor((availLR - (L - 1) * gap) / L))
     const wLR = L > 1 ? (widthAt(LR.gPref) >= LR.wMin ? widthAt(LR.gPref) : Math.max(LR.wMin, Math.floor((availLR - (L - 1) * LR.gMin) / L))) : Math.min(LR.wMax, availLR)
     const lr = L <= 1 || availLR - L * wLR >= (L - 1) * LR.gMin
+    // what each edge is: to the next layer, back to the one before, long (through a corridor), or across to the box
+    // it sits beside (an assist edge, pipeline-rows.js). A helper's own long arrows (the Request's questions to the chat
+    // agent, its answers to the Output) run on the side it sits on: left to right it is above Human task, the skip
+    // side, so they cross nothing; top to bottom it is right of Human task, so they take the right-hand corridor and
+    // keep off the skips into and out of Human task on the left (no line then runs under their labels on a phone)
+    const helper = e => beside.has(e.from) || beside.has(e.to)
+    for (const e of edges) {
+      const span = rank.get(e.to) - rank.get(e.from)
+      e.span = span
+      e.type = e.kind === 'assist' && beside.get(e.from) === e.to ? 'side' : span === 1 ? 'adj' : span === -1 ? 'ret' : 'long'
+      e.side = helper(e) ? (lr ? 'neg' : 'pos') : e.kind === 'skip' ? 'neg' : 'pos'
+    }
+    // a return bus: Security sends work back to every producer along one corridor lane (below)
+    const hasBus = edges.some(e => e.kind === 'rework' && e.type === 'long')
     const corrOff = CORR_OFF[lr ? 'LR' : 'TB']
     const longs = side => edges.filter(e => e.type === 'long' && e.side === side)
     // the return arrows of one source share a lane (a bus); every other long arrow has its own
@@ -273,8 +211,9 @@
     } else {
       const free = width - 2 * TB.pad - mNeg - mPos - (kMax - 1) * TB.gc
       const w = Math.max(TB.wMin, Math.min(TB.wMax, Math.floor(free / kMax)))
-      // a return bus (Security's) crosses the gaps the other returns use: top to bottom they get room for its labels
-      S = { pad: TB.pad, main: H, cross: w, gm: TB.gm + (hasBus ? TB.busRoom : 0), gc: TB.gc, w }
+      // a return bus (Security's) crosses the gaps the other returns use: top to bottom they get room for its labels;
+      // so do the chat agent's arrows, which cross the gaps by Human task and QA on their way to the right corridor
+      S = { pad: TB.pad, main: H, cross: w, gm: TB.gm + (hasBus ? TB.busRoom : 0) + (beside.size ? TB.besideRoom : 0), gc: TB.gc, w }
     }
     // Top to bottom, a layer with fewer boxes may give each more room (up to ROOMY, never less than the
     // widest layer's): on a phone the three producers share the width while Master and Outcome keep their names.
@@ -288,18 +227,23 @@
     const before = gaps.map((_, g) => gaps.slice(0, g).reduce((a, b) => a + b, 0))
     const mainOf = r => S.pad + r * S.main + (r < gaps.length ? before[r] : gaps.reduce((a, b) => a + b, 0))
 
-    // every box: main is its layer, cross its place in the layer, the layer centred
+    // every box: main is its layer, cross its place in the layer, the layer centred. With a box beside another, on whole
+    // pixels: the helper's extra lane leaves half-pixel rows on a phone, and the user's row must still line up exactly
+    // under Agent 1 (a graph with no helper is centred exactly as before)
     const box = new Map()
     layers.forEach((layer, r) => {
       const cs = crossOf(layer.length)
-      const start = c0 + (crossSpan - spanOf(layer.length)) / 2
+      const off = (crossSpan - spanOf(layer.length)) / 2
+      const start = c0 + (beside.size ? Math.floor(off) : off)
       layer.forEach((n, i) => {
         const c = start + i * (cs + S.gc)
         box.set(n.id, { id: n.id, layer: r, m: mainOf(r), c, cs, mid: c + cs / 2 })
       })
     })
-    // the user's row (Agent 1, Human task, Senior); a box that had to move past it may need more cross span
-    const [lo, hi] = alignRows(layers, box, anchorsOf(nodes, edges, rank), { c0, crossSpan, gc: S.gc, lr, crossOf, spanOf })
+    // the user's row (Agent 1, Human task, Senior) and the box beside Human task; one that moved past them, or a
+    // helper above its partner, may need more cross span (pipeline-rows.js)
+    const Rows = window.PipelineRows
+    const [lo, hi] = Rows.alignRows(layers, box, Rows.anchorsOf(nodes, edges, rank), beside, { c0, crossSpan, gc: S.gc, lr, crossOf, spanOf })
     if (lo < c0) for (const b of box.values()) Object.assign(b, { c: b.c + c0 - lo, mid: b.mid + c0 - lo })
     crossSpan = hi - lo
 
@@ -326,6 +270,7 @@
     }
     const ends = []
     for (const e of edges) {
+      if (e.type === 'side') continue // across the gap between two boxes of a layer, on no side the others use
       const fwd = e.span > 0
       const outSide = e.type === 'ret' || (e.type === 'long' && e.span < 0) ? 'start' : 'end'
       const inSide = fwd ? 'start' : 'end'
@@ -403,6 +348,12 @@
     }
     const top = e => Math.min(box.get(e.from).c, box.get(e.to).c)
     const out = edges.map(e => {
+      if (e.type === 'side') {
+        // the dashed `assists` arrow across the gap to the box it sits beside (pipeline-rows.js sideArrow)
+        const s = window.PipelineRows.sideArrow(box.get(e.from), box.get(e.to), e.label, { lr, main: S.main, pt: (m, c) => pt(lr, m, c), r1 })
+        if (e.label) labels.push({ ...s.label, edges: [e.i] })
+        return { i: e.i, from: e.from, to: e.to, kind: e.kind, label: e.label, d: s.d, head: s.head }
+      }
       const p0 = port.get(`${e.i}:out`)
       const p3 = port.get(`${e.i}:in`)
       const way = e.span > 0 ? 1 : -1

@@ -16,7 +16,7 @@ import { labelBox, pathPoints, strayLabels, touchedLabels } from './diagram-geom
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const window = {}
-for (const f of ['pipeline-labels.js', 'pipeline-layout.js']) vm.runInNewContext(fs.readFileSync(path.join(HERE, '..', 'public', f), 'utf8'), { window })
+for (const f of ['pipeline-labels.js', 'pipeline-rows.js', 'pipeline-layout.js']) vm.runInNewContext(fs.readFileSync(path.join(HERE, '..', 'public', f), 'utf8'), { window })
 const L = window.PipelineLayout
 
 const agents = n => Object.fromEntries(Array.from({ length: n }, (_, i) => [`Agent ${i + 1}`, `Agent ${i + 1}`]))

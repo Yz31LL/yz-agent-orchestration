@@ -100,11 +100,14 @@ const nodesOf = graph => new Map((graph?.nodes || []).map(n => [n.id, n]))
 const roleNode = (graph, role) => (graph?.nodes || []).find(n => n.role === role) || null
 /** The by-hand boxes: the user's Human task and Senior. A route may go past them without naming them. */
 const BY_HAND = new Set(['human', 'senior'])
+/** An edge work is handed along: never a rework (the way back), nor the chat agent's dashed `assists` arrow to Human
+    task (pipeline.mjs: a picture of it helping with the by-hand work, so no route may go that way). */
+const handsOver = e => e.kind !== 'rework' && e.kind !== 'assist'
 
 /** Whether the graph goes from `a` to `b` through the by-hand boxes alone (an old route's `agent -> outcome` hop). */
 function byHand(a, b, graph) {
   const role = new Map((graph?.nodes || []).map(n => [n.id, n.role]))
-  const fwd = (graph?.edges || []).filter(e => e.kind !== 'rework')
+  const fwd = (graph?.edges || []).filter(handsOver)
   const seen = new Set()
   const todo = fwd.filter(e => e.from === a && BY_HAND.has(role.get(e.to))).map(e => e.to)
   while (todo.length) {
@@ -127,7 +130,7 @@ export function checkRoute(route, graph) {
   const problems = []
   for (const s of steps) if (!byId.has(s)) problems.push(`route step ${s} is not on the pipeline (its steps are ${[...byId.keys()].join(', ')})`)
   if (problems.length) return problems
-  const hands = new Set((graph.edges || []).filter(e => e.kind !== 'rework').map(e => `${e.from}>${e.to}`))
+  const hands = new Set((graph.edges || []).filter(handsOver).map(e => `${e.from}>${e.to}`))
   // the planner hands out build work only: a question may still go from the coordinator to a producer
   const coordinator = roleNode(graph, 'coordinator')
   const direct = route?.type !== 'build' && roleNode(graph, 'planner') ? new Set(graph.nodes.filter(n => n.role === 'producer').map(n => `${coordinator?.id}>${n.id}`)) : new Set()

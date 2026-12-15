@@ -31,6 +31,9 @@
 .pl-head { fill: var(--pl-edge); stroke: none; transition: fill .15s ease; }
 .pl-edge { transition: opacity .15s ease; }
 .k-skip .pl-line { stroke-dasharray: 5 4; }
+/* the chat agent's `assists` arrow to Human task (pipeline-rows.js): dashed too, in short dashes, as no work goes that
+   way; it is short (the gap between two boxes), so the dashes are small enough to read as dashes */
+.k-assist .pl-line { stroke-dasharray: 3 3; }
 .pl-elabel {
   font: 500 11px var(--font); fill: var(--muted);
   paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round;

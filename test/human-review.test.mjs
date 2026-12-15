@@ -20,7 +20,7 @@ const text = h => h.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 function load() {
   const window = { Shell: { ago: iso => (iso ? '3h' : '') }, FlowDrawer: { delivery: () => '' } }
   vm.runInNewContext(read('flow-board.js'), { window })
-  for (const f of ['pipeline-labels.js', 'pipeline-layout.js']) vm.runInNewContext(read(f), { window })
+  for (const f of ['pipeline-labels.js', 'pipeline-rows.js', 'pipeline-layout.js']) vm.runInNewContext(read(f), { window })
   vm.runInNewContext(read('human-review.js'), { window })
   return window
 }

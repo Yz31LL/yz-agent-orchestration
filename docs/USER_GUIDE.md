@@ -279,6 +279,10 @@ line starts **est. cost**. When the window is narrow, or the side panel is open,
   (the dashed `no code changes` lane). A flow with by-hand steps waits there until you tick them all; anything else
   passes straight through to the Output. The box says what waits on you (for example **8 questions**, **2 by hand**)
   and shows up to three flows standing there. Click it, or press Enter on it, to jump to **Human review**.
+- **Independent** (the chat agent in the Ask drawer) sits right next to Human task: just above it in a wide window,
+  just to its right on a phone. A dashed arrow marked `assists` points from it to Human task, because it helps you
+  with the work you do by hand. It still takes questions straight from the Request and sends its answers to the
+  Output. No work is handed along the `assists` arrow: it is only there to show who helps you.
 - **Senior** (only when config.json sets `pipeline.senior`) sits to the right of Human task. It reviews work with no
   code to test: CI/CD setup, cloud console changes, commands run in a terminal, account settings. Once you ticked every
   step, send Senior a message naming the flow. A pass sends the flow to the Output. A failure sends it back to you:
