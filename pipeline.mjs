@@ -2,6 +2,7 @@
 //
 //   Request -> Coordinator -> each producer (parallel branches) -> QA -> Push -> Output
 //   Request -> the chat agent (Independent) -> Output                   (questions, explanations, code reviews)
+//              the chat agent - - assists - -> Human task                (a picture: it helps with the by-hand work)
 //
 // - The coordinator (config coordinator / coordinatorLabel) takes each request and hands it out.
 // - The producers write the code: `pipeline.producers`, or when that is null every `codingAgents`
@@ -18,7 +19,11 @@
 //   all (pipeline-hand.mjs handStage).
 // - The chat agent (config factory.chat.name, the Ask drawer) answers, explains and reviews; it changes no
 //   code, so it takes requests straight from the Request and its work ends at the Output. Rework never goes to
-//   it. A config with no chat name, or one that names an agent already in the graph, draws no chat node.
+//   it. It also helps the user with the by-hand work: a dashed `assists` edge (kind `assist`) to Human task, which
+//   the Agents page draws by placing its box right next to Human task (public/pipeline-layout.js). That edge is a
+//   picture, not a hand-over: no flow's path, stage or route goes along it (stageOf never reads it, flow-route.mjs
+//   skips it). A config with no chat name, or one that names an agent already in the graph, draws no chat node
+//   (and so no assist edge).
 // - The end node's id stays `outcome` (stored paths and routes name it); only its label says Output.
 // - Three OPTIONAL agents, each drawn only when config names it (`pipeline.planner`, `pipeline.security`,
 //   `pipeline.senior`, a dashboard label) and that label is not already the coordinator, QA, a producer, the chat
@@ -160,6 +165,7 @@ const slug = label => String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').re
  *   branch  the coordinator handing work out (one per producer, and to QA for its own changes)
  *   rework  QA sending a failure back to a producer
  *   skip    a flow that changed no code: to Human task, then on to the Output (through Senior when there is one)
+ *   assist  the chat agent helping the user at Human task (`assists`): drawn, never walked (no work goes that way)
  * A Senior failure going back to Human task is a `rework` edge too (`redo`).
  */
 export function pipelineGraph(config) {
@@ -216,8 +222,12 @@ export function pipelineGraph(config) {
   edges.push({ from: coordinator.id, to: 'human', label: 'no code changes', kind: 'skip' })
   if (senior) edges.push({ from: 'human', to: senior.id, label: 'done by hand', kind: 'skip' }, { from: senior.id, to: 'outcome', label: 'reviewed', kind: 'skip' }, { from: senior.id, to: 'human', label: 'redo', kind: 'rework' })
   else edges.push({ from: 'human', to: 'outcome', label: 'done by hand', kind: 'skip' })
-  // last, so every edge above keeps its index (the Agents page keys its arrows by it)
-  if (chat) edges.push({ from: 'request', to: chat.id, kind: 'branch' }, { from: chat.id, to: 'outcome', label: 'no code changes', kind: 'skip' })
+  // last, so every edge above keeps its index (the Agents page keys its arrows by it); the third one last of all
+  if (chat) {
+    edges.push({ from: 'request', to: chat.id, kind: 'branch' }, { from: chat.id, to: 'outcome', label: 'no code changes', kind: 'skip' })
+    // a picture only: it helps the user with the by-hand work, so the Agents page draws it beside Human task
+    edges.push({ from: chat.id, to: 'human', label: 'assists', kind: 'assist' })
+  }
   return { nodes, edges }
 }
 

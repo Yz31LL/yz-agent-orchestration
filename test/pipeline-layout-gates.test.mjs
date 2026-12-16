@@ -15,7 +15,7 @@ import { labelBox, touchedLabels } from './diagram-geometry.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const window = {}
-for (const f of ['pipeline-labels.js', 'pipeline-layout.js']) vm.runInNewContext(fs.readFileSync(path.join(HERE, '..', 'public', f), 'utf8'), { window })
+for (const f of ['pipeline-labels.js', 'pipeline-rows.js', 'pipeline-layout.js']) vm.runInNewContext(fs.readFileSync(path.join(HERE, '..', 'public', f), 'utf8'), { window })
 const L = window.PipelineLayout
 
 const G_CONFIG = {
@@ -27,7 +27,8 @@ const G = pipelineGraph(G_CONFIG)
 
 test('the layers run Request, Master, the planner, the producers, QA, Security, Push, Output', () => {
   const r = L.ranks(G)
-  assert.deepEqual([r.request, r.master, r.independent, r.planner, r['agent-1'], r['agent-3'], r.qa, r.security, r.push, r.outcome], [0, 1, 1, 2, 3, 3, 4, 5, 6, 7])
+  // the chat agent (Independent) shares QA's layer: it sits right next to Human task (pipeline-rows.js BESIDE)
+  assert.deepEqual([r.request, r.master, r.independent, r.planner, r['agent-1'], r['agent-3'], r.qa, r.human, r.security, r.push, r.outcome], [0, 1, 4, 2, 3, 3, 4, 4, 5, 6, 7])
 })
 
 for (const width of [1400, 1000, 360]) {
@@ -93,7 +94,10 @@ test('on a phone (a 358 px box) the nine boxes fit with no inner scroll: Securit
   const lay = L.layout(G, { width: 358, rows: 2 })
   assert.equal(lay.dir, 'TB')
   assert.ok(lay.width <= 358, `${lay.width}`)
-  for (const n of lay.nodes) assert.ok(n.w >= 72, `${n.id} is ${n.w} wide`)
+  // Human task, the chat agent (Independent, right next to it) and QA share one row: Human task keeps the width that
+  // reads its name and counts whole (QA B-4), so the two after it may go down to 60 (pipeline-rows.js MIN_SHARE)
+  const row = new Set(['independent', 'qa'])
+  for (const n of lay.nodes) assert.ok(n.w >= (row.has(n.id) ? 60 : 72), `${n.id} is ${n.w} wide`)
   // the three return arrows of Security run along the same corridor line: their long vertical run is at one x
   const runs = lay.edges.filter(e => e.from === 'security' && e.kind === 'rework').map(e => [...e.d.matchAll(/L([\d.]+) [\d.]+/g)].map(m => Number(m[1])))
   const shared = runs.map(xs => Math.max(...xs))

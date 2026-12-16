@@ -14,7 +14,7 @@ import { pipelineGraph } from '../pipeline.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const window = {}
-for (const f of ['pipeline-labels.js', 'pipeline-layout.js']) vm.runInNewContext(fs.readFileSync(path.join(HERE, '..', 'public', f), 'utf8'), { window })
+for (const f of ['pipeline-labels.js', 'pipeline-rows.js', 'pipeline-layout.js']) vm.runInNewContext(fs.readFileSync(path.join(HERE, '..', 'public', f), 'utf8'), { window })
 const L = window.PipelineLayout
 const plain = v => JSON.parse(JSON.stringify(v))
 

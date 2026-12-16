@@ -72,9 +72,29 @@ test('pipelineGraph: the chat agent takes requests and ends at the Output; rewor
   const from = (a, b) => GC.edges.find(e => e.from === a && e.to === b)
   assert.deepEqual(from('request', 'independent'), { from: 'request', to: 'independent', kind: 'branch' })
   assert.deepEqual(from('independent', 'outcome'), { from: 'independent', to: 'outcome', label: 'no code changes', kind: 'skip' })
-  assert.equal(GC.edges.filter(e => e.to === 'independent' || e.from === 'independent').length, 2)
+  // its third edge is the dashed `assists` arrow to Human task (the next test): no work goes that way
+  assert.equal(GC.edges.filter(e => e.to === 'independent' || e.from === 'independent').length, 3)
   assert.ok(!GC.edges.some(e => e.kind === 'rework' && e.to === 'independent'))
   assert.deepEqual(GC.edges.slice(0, G.edges.length), G.edges, 'the other edges keep their order, so their indices hold')
+})
+
+test('pipelineGraph: the chat agent assists the Human task box, a dashed assist edge drawn last; none without a chat agent', () => {
+  assert.deepEqual(GC.edges.at(-1), { from: 'independent', to: 'human', label: 'assists', kind: 'assist' })
+  assert.equal(GC.edges.filter(e => e.kind === 'assist').length, 1)
+  // the Request still hands it questions and its work still ends at the Output
+  assert.ok(GC.edges.some(e => e.from === 'request' && e.to === 'independent'))
+  assert.ok(GC.edges.some(e => e.from === 'independent' && e.to === 'outcome'))
+  assert.ok(!G.edges.some(e => e.kind === 'assist'), 'no chat agent, no assist edge')
+  for (const name of ['Master', 'Agent 2', 'QA']) assert.ok(!pipelineGraph({ ...CONFIG, factory: { chat: { name } } }).edges.some(e => e.kind === 'assist'), name)
+})
+
+test('stageOf: the assist edge changes no stage; a chat flow still goes Request, chat agent, Output, never through Human task', () => {
+  const steps = [{ id: 'h1', do: 'do it', expect: 'ok', at: '2026-11-20T09:00:00Z', done: null }]
+  for (const f of [flow({ agent: 'Independent' }), flow({ agent: 'Independent', status: 'done' }), flow({ agent: 'Independent', hand: { steps } })]) {
+    assert.ok(!stageOf(f, GC).path.includes('human'), JSON.stringify(stageOf(f, GC)))
+  }
+  // a producer flow stands where it stood without the chat agent
+  for (const f of [flow(), flow({ status: 'done' }), flow({ status: 'done', ...committed }), flow({ status: 'done', hand: { steps } })]) assert.deepEqual(stageOf(f, GC), stageOf(f, G))
 })
 
 test('pipelineGraph: no chat agent when the config names none, or when its name is already the coordinator, a producer or QA', () => {

@@ -72,6 +72,12 @@ test('checkRoute: every step is a node of the pipeline, each hand-over is an edg
   assert.match(R.checkRoute(route('review', ['request', 'master', 'outcome']), G).join('\n'), /a review route goes through Independent/)
 })
 
+test('checkRoute: the dashed assists arrow (the chat agent to Human task) is no hand-over, so no route goes that way', () => {
+  assert.ok(G.edges.some(e => e.from === 'independent' && e.to === 'human' && e.kind === 'assist'))
+  assert.deepEqual(R.checkRoute(route('ask', ['request', 'independent', 'outcome']), G), [])
+  assert.match(R.checkRoute(route('ask', ['request', 'independent', 'human', 'outcome']), G).join('\n'), /from independent to human/)
+})
+
 // ═══ planning (planRoute) ═══
 
 test('planRoute: build is Request, the coordinator, the producer, QA, Push, Output; the coordinator building its own skips the producer', () => {

@@ -102,7 +102,8 @@
 
   function highlight(graph, progress) {
     if (!Array.isArray(progress) || !progress.length || !Array.isArray(graph?.edges)) return null
-    const index = (a, b, rework = false) => graph.edges.findIndex(e => e.from === a && e.to === b && (e.kind === 'rework') === rework)
+    // the chat agent's dashed `assists` arrow to Human task is a picture (pipeline.mjs): no route is ever lit along it
+    const index = (a, b, rework = false) => graph.edges.findIndex(e => e.from === a && e.to === b && e.kind !== 'assist' && (e.kind === 'rework') === rework)
     const role = new Map((graph.nodes || []).map(n => [n.id, n.role]))
     /** The edges from a to b: the one arrow, else the arrows through the by-hand boxes it went past (an answer's lane). */
     const link = (a, b) => {
@@ -110,7 +111,7 @@
       if (k >= 0) return [k]
       const walk = (at, seen) => {
         for (const [i, e] of graph.edges.entries()) {
-          if (e.from !== at || e.kind === 'rework' || seen.includes(e.to)) continue
+          if (e.from !== at || e.kind === 'rework' || e.kind === 'assist' || seen.includes(e.to)) continue
           if (e.to === b) return [i]
           if (!BY_HAND.has(role.get(e.to))) continue
           const rest = walk(e.to, [...seen, e.to])

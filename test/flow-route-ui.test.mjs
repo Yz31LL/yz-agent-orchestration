@@ -128,6 +128,17 @@ test('highlight: a rework lights the return arrow; a flow that skipped QA lights
   assert.equal(R.highlight(G, undefined), null)
 })
 
+test('highlight: the chat agent dashed assists arrow to Human task is never lit, not even for a step list that names both', () => {
+  const assist = G.edges.findIndex(e => e.kind === 'assist')
+  assert.ok(assist >= 0)
+  const answer = plain(R.highlight(G, flow({ agent: 'Independent', status: 'done' }, ['request', 'independent', 'outcome'], 'ask').progress))
+  assert.ok(answer.edges.includes(edgeIndex('independent', 'outcome')))
+  assert.ok(!answer.edges.includes(assist))
+  // a hand-made progress through both boxes still finds no hand-over along the picture
+  const odd = plain(R.highlight(G, [{ node: 'independent', state: 'done', role: 'chat' }, { node: 'human', state: 'current', role: 'human' }]))
+  assert.ok(!odd.edges.includes(assist))
+})
+
 // ═══ the Explain slide ═══
 
 test('chart: the steps it took and the ones ahead; the current one says its state, the ones ahead are dashed, skipped ones left out', () => {

@@ -1242,9 +1242,11 @@ The coordinator hands each request out; the producers (Agent 1, 2, 3) write the 
 before the push for every flow that changed code, and the only agent that pushes. A flow changed code when a step
 has commit or diff evidence, its summary lists a commit or diff, or it recorded a pull request (`flow pr`). A flow
 that changed none (an investigation, a plan, an ask) goes to the **Human task** box (the user) and on to the
-Output: it waits there only when it has by-hand steps (see Human task and Senior). The chat agent (Independent) sits
-beside the coordinator: it takes questions, explanations and reviews straight from the Request and its work ends at
-the Output. The end node keeps its id `outcome` (stored paths and routes name it); its label reads **Output**.
+Output: it waits there only when it has by-hand steps (see Human task and Senior). The chat agent (Independent) takes
+questions, explanations and reviews straight from the Request and its work ends at the Output. It also helps you with
+the work you do by hand, so the graph has a dashed `assists` edge from it to Human task (kind `assist`): a picture
+only, never a hand-over, so no flow's stage, path or route goes along it. The end node keeps its id `outcome` (stored
+paths and routes name it); its label reads **Output**.
 
 1. A producer finishes, records `flow pr`, and messages QA (its brief says so; it never pushes).
 2. QA runs `flow qa-start`, runs the repo's tests and Playwright checks of the change with screenshots, writes a
@@ -1659,11 +1661,15 @@ toast is raised: the box already says it.
 
 The Agents page draws the orchestration as a diagram, from a **Request** node to an
 **Output** node, built only from the `pipeline` setting and the chat agent's name (see QA and the pipeline):
-Request, the coordinator and the chat agent (Independent), each producing agent, **QA**, **Push**, Output. Arrows
+Request, the coordinator, each producing agent, **QA**, the chat agent (Independent), **Push**, Output. Arrows
 follow the real order. The coordinator fans out to the producers. Dashed arrows marked
 `no code changes` go to the **Human task** box (the user: `pipeline-human.js`), drawn level with Agent 1 in QA's
 column, and on to the Output (`done by hand`), through **Senior** when there is one, level with it in Security's
-column; the chat agent's goes straight to the Output. Human task shows what waits on the user (the Human review
+column; the chat agent's goes straight to the Output. The chat agent's box sits right next to Human task, with a
+dashed arrow marked `assists` into it: directly above it left to right, directly right of it top to bottom (where
+Human task keeps its place under Agent 1; on the narrowest phones the chat agent and QA then share what is left of
+that row). Its arrow from the Request and its arrow to the Output run in the corridor on its side. With no chat agent
+the diagram is as before. Human task shows what waits on the user (the Human review
 split, one line per kind) and up to three flows standing there; a click or Enter on it scrolls to Human review and
 focuses its heading. Return arrows marked `failed` run from QA back to each
 producer (rework). It reads left to right when there is room, else top to bottom, and is
@@ -1725,7 +1731,8 @@ Home still shows the agents as compact cards. A state is a dot and one word
 - **Click** a card to watch that agent live. On the Agents page, a subagent row in an
   agent's details card watches the subagent.
 
-The diagram is `public/pipeline-layout.js` (layers from the graph), `pipeline-view.js`
+The diagram is `public/pipeline-layout.js` (layers from the graph), `pipeline-rows.js` (the user's row, and the
+chat agent's box beside Human task), `pipeline-labels.js` (labels in the clear), `pipeline-view.js`
 (boxes over one SVG of arrows, patched in place), `pipeline-tickets.js`,
 `pipeline-details.js` and `pipeline-panel.js`, styled by `pipeline.css`. The Specification and Rules sections are
 `agent-rules-view.js` (pure HTML) and `agent-rules.js` (the editor, its requests, and the repaint that keeps it

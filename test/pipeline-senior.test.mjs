@@ -85,7 +85,8 @@ test('pipelineGraph: every no code changes edge of the coordinator and the produ
     }
   }
   assert.deepEqual(edge(pipelineGraph(LIVE), 'independent', 'outcome'), { from: 'independent', to: 'outcome', label: 'no code changes', kind: 'skip' })
-  assert.equal(edge(pipelineGraph(LIVE), 'independent', 'human'), undefined, 'the chat agent changes nothing by hand')
+  // the chat agent changes nothing by hand: its only arrow to Human task is the dashed `assists` picture, no skip
+  assert.deepEqual(edge(pipelineGraph(LIVE), 'independent', 'human'), { from: 'independent', to: 'human', label: 'assists', kind: 'assist' })
 })
 
 test('pipelineGraph: with Senior, Human task -> Senior -> Output and a Senior failure back to Human task; without, Human task -> Output', () => {
