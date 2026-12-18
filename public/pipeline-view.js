@@ -10,6 +10,8 @@
 //                                         never loses focus; a new width (ResizeObserver) lays out again, and a
 //                                         canvas still wider than the box shrinks to fit it (pipeline-fit.js), so
 //                                         the box never scrolls sideways
+//                                         each agent box also says what its agent is doing NOW: data-live and
+//                                         its hover, from pipeline-live.js (working, quiet, waiting, pending, idle)
 //     setPath({ nodes, edges, next } | null)  one ticket's route (flow-route.js highlight): what it has done
 //                                         and where it is in the accent colour, `next` (the steps still ahead)
 //                                         as a dashed accent outline, the rest dimmed
@@ -220,7 +222,12 @@
           st.inner.set(n.id, html)
         }
         el.classList.toggle('has-pill', running > 0)
-        el.classList.toggle('busy', !!(groups[n.id] || []).length)
+        if (n.kind === 'agent') {
+          // what its agent is doing NOW (pipeline-live.js): the dot and edge are CSS on data-live, the words its hover
+          const live = { tickets: (groups[n.id] || []).length }
+          el.dataset.live = window.PipelineLive.state(agent, live)
+          el.title = window.PipelineLive.title(agent, live)
+        }
       }
       draw(relayout)
       paint()
