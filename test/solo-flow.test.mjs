@@ -338,3 +338,14 @@ test('one session that fails does not stop the others', () => {
   const out = pass([bad, session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')])])
   assert.equal(out.length, 1)
 })
+
+test('a session whose pass fails partway writes nothing, so nothing is lost: the next pass reads it all', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js'), ev.user(3410, 'Fix FLIN-2'), ev.edit(3412, 'b.js'), ev.user(3420, 'and FLIN-1 again'), ev.edit(3422, 'c.js')]
+  const broken = ctx({ titleOf: key => { if (key === 'FLIN-2') throw new Error('boom'); return '' } })
+  const other = session([ev.user(3400, 'Fix FLIN-3'), ev.edit(3402, 'z.js')], { sessionId: 'eeeeeeee-2222' })
+  const first = pass([session(events), other], [], { ctx: broken })
+  assert.deepEqual(first.map(f => f.id), ['solo-flin-3'])
+  const second = pass([session(events), other], first)
+  assert.deepEqual(byId(second, 'solo-flin-1').nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'You asked: and FLIN-1 again', 'Edited 1 file'])
+  assert.deepEqual(byId(second, 'solo-flin-2').nodes.map(n => n.title), ['You asked: Fix FLIN-2', 'Edited 1 file'])
+})

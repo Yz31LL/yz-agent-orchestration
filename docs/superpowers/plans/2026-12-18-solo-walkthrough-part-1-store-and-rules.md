@@ -913,6 +913,8 @@ git commit -m "Turn a solo session events into steps, notes and a story"
 
 **Amended again 2026-12-18, while this task was built.** The first version checked an event against the read point of the flow it is keyed to. `keyEvents` can file an earlier event under another task once a later event names one, so events already written into an untitled flow were read again into a ticket flow. The check is now the session's read point on any flow: an event is read once. One test's data changed for the same reason (the ticket in between is named by a command, not by the request), and one test was added.
 
+**Amended a third time 2026-12-18, after the task review.** The code below changes `flows` in place, batch by batch. A throw partway through one session then kept the batches already applied and moved the read point past the rest, so those events were lost for good. In the repository, `advanceSession` works on copies of the flows it touches and writes them back only when the whole session went through; the test `a session whose pass fails partway writes nothing` pins it. For that function the repository is the reference, not the listing below.
+
 **Interfaces:**
 - Changes, in `solo-flow.mjs`: `SOLO` gains `pendingMs: 900_000` (15 minutes).
 - Consumes: `classify`, `keyEvents`, `resolveBackgroundTests` from `flow-keys.mjs` (Task 3); everything from Tasks 4 and 5.

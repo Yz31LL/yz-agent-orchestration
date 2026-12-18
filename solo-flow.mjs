@@ -257,19 +257,23 @@ function advanceSession(session, flows, { trashed, now, ctx }) {
     if (!batches.has(id)) batches.set(id, { key, items: [] })
     batches.get(id).items.push(it)
   })
+  const touched = new Map() // flow id -> this session's copy of it, written to `flows` only once every batch is in
   for (const [id, { key, items }] of batches) {
-    let flow = flows.get(id)
+    let flow = flows.has(id) ? structuredClone(flows.get(id)) : null
     if (!flow) {
       if (trashed.has(id) || !items.some(it => WORK.has(it.type))) continue
       flow = newFlow(id, key, session, items, ctx, items[0].t)
-      flows.set(id, flow)
     }
     applyItems(flow, items)
     const at = items[items.length - 1].t
     flow.solo.sessions[session.sessionId] = { readTo: at }
     if (ms(at) > ms(flow.solo.lastAt)) flow.solo.lastAt = at
     flow.status = 'open' // new work reopens a finished flow
+    touched.set(id, flow)
   }
+  // All or nothing. A half-written pass would move the read point (the newest readTo on any flow) past events that
+  // were never turned into steps, and the next pass would never read them. A throw above leaves `flows` untouched.
+  for (const [id, flow] of touched) flows.set(id, flow)
   return current && flows.has(current) ? current : null
 }
 
