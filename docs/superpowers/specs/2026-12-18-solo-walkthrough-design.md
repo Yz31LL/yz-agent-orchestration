@@ -62,13 +62,16 @@ task of what comes right after it. Solo flows use the same rule. The keying func
 (`explicitKey`, `keyEvents`, `classify`) are not exported today; the plan moves them to a small shared module
 that both `flow.mjs` and the watcher import, with no change in behaviour for the Flow view.
 
-Two additions for solo work:
+Three rules for solo work on top of that:
 
 - **Work with no ticket and no worktree** becomes a task of its own, titled with the user's request, cut to one
-  short line at a whole word.
-- **Work on files outside the watched project** is a task of its own, named after that folder. Without this, a
-  session that finishes a ticket and then edits another repo would have that work filed under the ticket.
-  **To verify in the plan:** that the feed events carry enough of the path to tell.
+  short line at a whole word. The existing keying already starts untitled work at each request that names
+  nothing and is followed by nothing named, so work after a ticket is not filed under that ticket.
+- **Follow-up requests continue it.** A further request that names nothing ("yes build it") continues the same
+  untitled task, until the session works on a ticket or worktree in between. Untitled work after that is a new
+  task.
+- **Looking is not a task.** A task gets a flow only once the session did something on it: an edit, a test run,
+  a commit, a merge or a push. A question, or a look around, leaves no flow.
 
 ### Flow ids and titles
 
@@ -76,11 +79,10 @@ Two additions for solo work:
 | --- | --- | --- |
 | A ticket | `solo-<ticket in lower case>`, for example `solo-flin-289` | The ticket's title when a ticket source knows it, else the ticket id |
 | A worktree whose branch names no ticket | `solo-wt-<worktree slug>` | The branch name |
-| A folder outside the project | `solo-dir-<folder slug>-<first 8 of the session id>` | The folder name |
-| A request with none of those | `solo-ask-<first 8 of the session id>-<n>` | The request, cut short |
+| A request with neither | `solo-ask-<first 8 of the session id>-<the second it started, as 14 digits>` | The request, cut short |
 
-A ticket flow is shared across sessions: a new session that picks the ticket up again continues the same flow.
-The other three belong to the one session that did them.
+A ticket flow and a worktree flow are shared across sessions: a new session that picks the task up again
+continues the same flow. Untitled work belongs to the one session that did it.
 
 A ticket can have both an orchestrated flow and a solo flow. They are two files and two cards.
 
@@ -102,6 +104,7 @@ A ticket can have both an orchestrated flow and a solo flow. They are two files 
     "sessions": { "<session id>": { "readTo": "2026-12-18T07:19:30.000Z" } },
     "lastAt": "2026-12-18T07:19:30.000Z",
     "folded": 0,
+    "seq": 14,
     "live": "working"
   }
 }
@@ -111,6 +114,7 @@ A ticket can have both an orchestrated flow and a solo flow. They are two files 
 - `solo.sessions[id].readTo` is the time of the last event from that session already turned into steps.
 - `solo.lastAt` is the time of the newest step, for the finish rule.
 - `solo.folded` is how many old steps were folded away (see section 3).
+- `solo.seq` is the number of the newest step, so a step id is never used twice after a fold.
 - `solo.live` is the session's state when the watcher last looked: `working`, `quiet`, `waiting` or `idle`,
   the same words as `public/pipeline-live.js`. It is `idle` once no live session is on the task.
 - `validateFlow` checks the shape of `solo` when it is present.
@@ -144,12 +148,11 @@ grows.
 - **Agents may not.** Every `flow` CLI command that writes refuses a flow that has a `solo` field, in one line,
   the same way it refuses a deleted flow today.
 
-### Orchestration rules switched off for solo flows
+### Orchestration rules and solo flows
 
-In `writeFlow`:
-
-- the Senior hold on moving to `done` is skipped;
-- the status change is not recorded for Home's Since you were away card.
+- In `writeFlow`, a solo flow's status change is not recorded for Home's Since you were away card.
+- The Senior hold on moving to `done` needs no change. It only holds a flow that has by-hand steps or a Senior
+  record, and a solo flow has neither.
 
 ## 3. What a walkthrough holds
 
@@ -169,6 +172,7 @@ kind of action is one step. Each becomes a node in the flow file:
 
 - The last node is `doing` while a live solo session is on the task. Every earlier one is `done`.
 - A subagent's own actions are not broken out. Its parent's `Spawned subagent` step stands for them.
+- A message to or from another agent is not a step.
 - A step stores its title, its time and its note. It never stores command output or file contents.
 
 ### Notes and the story
@@ -202,8 +206,9 @@ page shows `Earlier: 25 steps` as the first line.
 A solo flow moves to `done` when either holds:
 
 - its branch has landed (the same git check the Flow view uses for its `land` node);
-- no live solo session is on the task, or the session has moved to another task, and 30 minutes have passed
-  since `solo.lastAt`.
+- no session is working on the task (the one on it is idle, has moved to another task, or has closed) and 30
+  minutes have passed since `solo.lastAt`. A session that is still working keeps its flow open however long it
+  takes.
 
 If a session works on the task again, the flow goes back to `open` and the new steps are appended.
 
@@ -291,12 +296,12 @@ after it happens.
 All with `node --test`, written before the code they cover.
 
 - **The rules (`solo-flow.mjs`):** which sessions are solo; how tasks split, including a request with no ticket
-  and work outside the project; flow ids; steps added only past `readTo`; a `doing` step extended, not
+  and its follow-ups; no flow for looking alone; flow ids; steps added only past `readTo`; a `doing` step extended, not
   duplicated; the 40 step fold; the finish rule at 29 and 30 minutes, on a landed branch, and reopening; notes
   into the story, cut at a whole word; the 24 hour first start.
 - **The store:** `listFlows` skips solo flows by default, lists only them with `solo: true` and both with
   `'any'`; `validateFlow` accepts a good `solo` field and names a bad one; the CLI refuses a solo flow; the
-  Senior hold and the Since note are skipped; an archived solo flow stays archived; a deleted one is not
+  Since note is skipped; an archived solo flow stays archived; a deleted one is not
   recreated.
 - **The guard:** no `listFlows` caller outside the allow list passes `solo`.
 - **The Flow view:** its existing tests still pass after the keying functions move.
@@ -310,7 +315,7 @@ All with `node --test`, written before the code they cover.
 ## 8. Build order
 
 1. The store rule: the `solo` option on `listFlows`, the `solo` field in `validateFlow`, the CLI refusal, the
-   two skipped orchestration rules, and the guard test.
+   skipped Since note, and the guard test.
 2. The keying functions moved out of `flow.mjs` into a shared module.
 3. The watcher's rules (`solo-flow.mjs`), pure, with no wiring.
 4. The watcher switched on in the server (`solo-watch.mjs`).
