@@ -182,6 +182,13 @@ const TRASHED_NEW = id => `Flow ${id} was deleted and is in the flow archive. Pi
  * for a session working alone, and it is the only writer. One line, so the agent stops.
  */
 export const SOLO_FLOW = id => `Flow ${id} is a solo walkthrough the dashboard writes by itself. Leave it alone; start your own flow with flow new.`
+/**
+ * What `new`, and `write` of a flow not stored yet, answer for an id in the solo- space: solo-flow.mjs flowIdOf
+ * computes its ids there, and a pass takes an id no solo flow holds as free, so an agent's flow at one would be
+ * overwritten. A flow already stored under such an id keeps working.
+ */
+export const SOLO_ID = id => `Flow ids starting with solo- are kept for the walkthroughs the dashboard writes by itself. Pick another id than ${id}.`
+const inSoloSpace = id => typeof id === 'string' && id.startsWith('solo-')
 
 /** True when the stored flow `id` is a solo one. A missing or unreadable file is not. */
 function isSoloFlow(id) {
@@ -221,6 +228,7 @@ function cmdNew(f, { by, config }) {
   if (!by) return fail(NO_NAME)
   const [id, title] = f._
   if (isTrashed(id)) return fail(TRASHED_NEW(id))
+  if (inSoloSpace(id)) return fail(SOLO_ID(id))
   createFlow({ id, title, agent: by, tickets: tickets(f.tickets), env: f.env, why: f.why, route: newRoute(f.type, by, by, config) })
   const pile = pileUp(config)
   return pile ? { ...ok(`Flow ${id} created`), err: pile } : ok(`Flow ${id} created`)
@@ -349,6 +357,9 @@ function cmdWrite(f, { by, cwd, config }) {
   if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return fail('flow must be a JSON object')
   if (isTrashed(incoming.id)) return fail(TRASHED(incoming.id)) // a write would bring the deleted flow back
   if (isSoloFlow(incoming.id)) return fail(SOLO_FLOW(incoming.id)) // a rewrite would replace the dashboard's walkthrough
+  // and a solo field in the file would make one: the flow would leave the board (listFlows) and refuse every command
+  if (incoming.solo !== undefined) return fail(SOLO_FLOW(incoming.id))
+  if (inSoloSpace(incoming.id) && !readFlow(incoming.id)) return fail(SOLO_ID(incoming.id))
   if (incoming.agent === undefined) {
     if (!by) return fail(NO_NAME)
     incoming.agent = by

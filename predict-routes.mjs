@@ -109,6 +109,7 @@ export function storedFlows() {
   for (const id of listFlowIds()) {
     try {
       const f = readFlow(id)
+      if (f?.solo !== undefined) continue // a solo walkthrough stays out of the orchestration, predictions too (solo spec)
       if (f && !validateFlow(f).length) out.push(f)
     } catch {
       /* a broken file: the boards show it as such; it is no flow to count */

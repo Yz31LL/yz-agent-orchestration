@@ -87,7 +87,23 @@ test('GUARD: only the allow list asks listFlows for solo flows', () => {
   assert.deepEqual(offenders, [])
 })
 
-const { runFlow, SOLO_FLOW } = await import('../tools/flow-cli.mjs')
+test('GUARD: only the allow list reads flow files around listFlows, and each one skips solo flows', () => {
+  // listFlowIds + readFlow reaches every file, solo flows too, without the one rule in listFlows. A new caller must
+  // skip a flow with a solo field (a one-line check, naming the solo spec) or never read a flow body, then go here.
+  const ALLOWED = new Map([
+    ['flows.mjs', 'defines it; listFlows, its one reader there, applies the solo rule itself'],
+    ['predict-routes.mjs', 'storedFlows skips a flow with a solo field (no stuck alerts, history or tokens for one)'],
+    ['relay.mjs', 'the startup sweep skips a flow with a solo field'],
+    ['qa-rework.mjs', 'noticeReworks skips a flow with a solo field'],
+    ['tools/insight-cli.mjs', 'reads ids only, to check a suggestion names a flow that exists; never a flow body'],
+  ])
+  const calls = /(?<!function )listFlowIds\(/
+  const files = [...fs.readdirSync(ROOT).filter(f => f.endsWith('.mjs')), ...fs.readdirSync(path.join(ROOT, 'tools')).filter(f => f.endsWith('.mjs')).map(f => `tools/${f}`)]
+  const offenders = files.filter(f => calls.test(fs.readFileSync(path.join(ROOT, f), 'utf8')) && !ALLOWED.has(f))
+  assert.deepEqual(offenders, [])
+})
+
+const { runFlow, SOLO_FLOW, SOLO_ID } = await import('../tools/flow-cli.mjs')
 
 test('every flow command that names a solo flow is refused in one line, and the file is untouched', () => {
   F.writeFlow(flow('solo-three', { solo: soloField() }))
@@ -108,6 +124,56 @@ test('flow write cannot replace a solo flow either', () => {
   assert.equal(res.code, 1)
   assert.equal(res.out, SOLO_FLOW('solo-three'))
   assert.equal(F.readFlow('solo-three').title, 'A task')
+})
+
+/** Write `content` to a temp file and run `flow write` on it. */
+const writeVia = (name, content) => {
+  const file = path.join(os.tmpdir(), `${name}-${process.pid}.json`)
+  fs.writeFileSync(file, JSON.stringify(content))
+  try {
+    return runFlow(['write', file], { by: 'Agent 3', cwd: os.tmpdir() })
+  } finally {
+    fs.rmSync(file, { force: true })
+  }
+}
+
+test('flow write cannot turn an ordinary flow into a solo one: it stays as it was and stays on the board', () => {
+  F.writeFlow(flow('orchestrated-four'))
+  const before = fs.readFileSync(path.join(F.FLOWS_DIR, 'orchestrated-four.json'), 'utf8')
+  const res = writeVia('orchestrated-four', flow('orchestrated-four', { solo: soloField() }))
+  assert.equal(res.code, 1)
+  assert.equal(res.out, SOLO_FLOW('orchestrated-four'))
+  assert.equal(fs.readFileSync(path.join(F.FLOWS_DIR, 'orchestrated-four.json'), 'utf8'), before)
+  assert.ok(F.listFlows().flows.some(f => f.id === 'orchestrated-four'))
+})
+
+test('flow write cannot make a new flow that carries a solo field', () => {
+  const res = writeVia('brand-new-solo', flow('brand-new-solo', { solo: soloField(), route: { type: 'build' } }))
+  assert.equal(res.code, 1)
+  assert.equal(res.out, SOLO_FLOW('brand-new-solo'))
+  assert.equal(fs.existsSync(path.join(F.FLOWS_DIR, 'brand-new-solo.json')), false)
+})
+
+test('flow new cannot take an id from the solo- space the dashboard keeps for its walkthroughs', () => {
+  const res = runFlow(['new', 'solo-x', 'Real work', '--type', 'build'], { by: 'Agent 3', cwd: os.tmpdir() })
+  assert.equal(res.code, 1)
+  assert.equal(res.out, SOLO_ID('solo-x'))
+  assert.equal(fs.existsSync(path.join(F.FLOWS_DIR, 'solo-x.json')), false)
+})
+
+test('flow write cannot make a new flow in the solo- space either', () => {
+  const res = writeVia('solo-y', flow('solo-y', { route: { type: 'build' } }))
+  assert.equal(res.code, 1)
+  assert.equal(res.out, SOLO_ID('solo-y'))
+  assert.equal(fs.existsSync(path.join(F.FLOWS_DIR, 'solo-y.json')), false)
+})
+
+test('an ordinary flow that already lives under a solo- id keeps working', () => {
+  F.writeFlow(flow('solo-old'))
+  const res = writeVia('solo-old', flow('solo-old', { title: 'Still mine' }))
+  assert.equal(res.code, 0, res.out)
+  assert.equal(F.readFlow('solo-old').title, 'Still mine')
+  assert.equal(runFlow(['show', 'solo-old'], { by: 'Agent 3', cwd: os.tmpdir() }).code, 0)
 })
 
 test('a command on an orchestrated flow is not refused as solo', () => {

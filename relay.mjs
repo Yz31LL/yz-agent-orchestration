@@ -639,6 +639,7 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
       try {
         const flow = readFlow(flowId)
         if (!flow || validateFlow(flow).length) continue
+        if (flow.solo !== undefined) continue // a solo walkthrough stays out of the orchestration: nothing is relayed for it (solo spec)
         const lost = flow.nodes.filter(n => n.type === 'ask' && n.answer != null && !n.sentAt && !n.deliveryError)
         const out = flow.output
         const asked = Date.parse(out?.requestedAt || '')

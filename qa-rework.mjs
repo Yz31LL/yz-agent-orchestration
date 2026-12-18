@@ -116,6 +116,7 @@ export function noticeReworks(relay) {
     try {
       const flow = readFlow(id)
       if (!flow || !goesBack(flow) || validateFlow(flow).length) continue
+      if (flow.solo !== undefined) continue // a solo walkthrough stays out of the orchestration: no QA round goes back (solo spec)
       const r = backOf(flow).rework
       if (r.queuedAt || r.sentAt || r.error) continue
       r.queuedAt = now()
