@@ -1694,6 +1694,15 @@ read again with every status refresh without redrawing.
   (`#/agents?agent=Agent%201`), so it opens from a link. Request, Push and Output keep the pane.
 - **The green pill** on an agent box (`3 running`) counts the subagents running under it now; it sits on the box's
   bottom edge, centred, and on its top corner as the count alone when the diagram runs top to bottom.
+- **Live state** on an agent box (`pipeline-live.js`): what its agent is doing now, as a dot at the end of the
+  box's head and the colour of its edge. **Working** (active, or running tests) is a green edge and dot that
+  breathe slowly. **Quiet** is the same green held still: it is working, but its transcript has not moved for 5
+  minutes (a hint, not a fault: a long test run is quiet for longer). **Waiting on you** (a permission prompt or
+  a question) is amber. A grey dot means a ticket stands on the box and the agent has not started. Idle has no
+  mark. Hover the box for the state in words (`Working, quiet for 7 min`, `Waiting on you: <its question>`). The
+  edge is a colour and a glow, never a size, so no box or arrow moves; a selected box, and one on a lit path,
+  keep the accent and do not breathe. There is no failed state: the status record has no failure signal for an
+  agent.
 - **Specification and Rules**: an agent's details also show what it is for, in your words, and a numbered list of
   rules. With no specification saved, its role line stands in, marked Default. **Settings** in the head (next to
   Watch live and Close; agents only, never Request, Push or Output) turns both into an editor in place: the
@@ -1732,7 +1741,7 @@ Home still shows the agents as compact cards. A state is a dot and one word
   agent's details card watches the subagent.
 
 The diagram is `public/pipeline-layout.js` (layers from the graph), `pipeline-rows.js` (the user's row, and the
-chat agent's box beside Human task), `pipeline-labels.js` (labels in the clear), `pipeline-view.js`
+chat agent's box beside Human task), `pipeline-labels.js` (labels in the clear), `pipeline-live.js` (each agent box's live state), `pipeline-view.js`
 (boxes over one SVG of arrows, patched in place), `pipeline-tickets.js`,
 `pipeline-details.js` and `pipeline-panel.js`, styled by `pipeline.css`. The Specification and Rules sections are
 `agent-rules-view.js` (pure HTML) and `agent-rules.js` (the editor, its requests, and the repaint that keeps it

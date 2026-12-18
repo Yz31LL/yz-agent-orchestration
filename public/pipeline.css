@@ -1,6 +1,6 @@
 /* The Agents page (#/agents): the orchestration diagram (pipeline-view.js), its details pane
    (pipeline-details.js) and the pull-out panel (pipeline-panel.js). Minimal on purpose: neutral boxes with a
-   hairline, generous room, and colour only for meaning: green passed (and a green dot on a busy agent box), red
+   hairline, generous room, and colour only for meaning: green passed (and a working agent's box: the live states below), red
    failed (a failed edge label too), and ONE accent for the selected ticket's path and the selected box, which also
    gets a soft accent ring. Every colour is a styles.css token, so light and dark both follow. */
 
@@ -54,7 +54,20 @@
 }
 .pl-node.n-start, .pl-node.n-step, .pl-node.n-end { background: var(--surface-2); }
 .pl-node:hover { border-color: var(--line-hi); }
+/* ═══ LIVE STATE: what the box's agent is doing NOW (pipeline-live.js; pipeline-view.js sets data-live) ═══
+   working  green edge and dot, both breathing      quiet    the same green, steady (a hint, not a fault)
+   waiting  amber edge and dot: it waits on YOU      pending  a grey dot: a ticket on the box, not started
+   The edge is a border COLOUR and a glow, never a width, so every box keeps its size and place and no arrow
+   moves. ⚠️ These rules sit BEFORE .sel, .on and .next and match their weight on purpose: the accent of a
+   selected box, or of one on the lit path, has to win. */
+.pl-node[data-live="working"], .pl-node[data-live="quiet"] { border-color: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+.pl-node[data-live="waiting"] { border-color: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
+.pl-node[data-live="working"] { animation: pl-live 1.6s ease-in-out infinite; }
+/* only the 50% frame is named: the ends are the box's own glow. styles.css stops it under prefers-reduced-motion. */
+@keyframes pl-live { 50% { box-shadow: 0 0 0 3px transparent; } }
 .pl-node.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* an animation beats every plain rule, so a breathing box would blink its accent ring away: selected, it holds still */
+.pl-node.sel[data-live], .pl-node.on[data-live] { animation: none; }
 /* the icon tile (pipeline-view.js ROLE_ICON): cardHi on a card box; on a step box, already cardHi, it takes the
    card colour instead, as its chips do, so it never melts into the box */
 .pl-node-tile {
@@ -80,9 +93,14 @@
 /* pushed outside QA today: the one red mark a node can carry */
 .pl-mark, .pl-push-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
 .pl-more { flex: none; color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-/* the design's working dot: a small green dot at the end of a busy agent box's head (pipeline-view.js toggles busy on
-   a box with tickets on it). Inside the 36 px head, so the box keeps every size and place. */
-.pl-node.n-agent.busy .pl-node-head::after { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+/* the live dot: at the end of the head of an agent box that is not idle. Inside the 36 px head, so the box keeps
+   every size and place. Grey is pending; working and quiet turn it green, waiting amber. */
+/* ⚠️ Every rule here weighs the same, so ORDER decides: the dot, then no dot when idle, then the colours. */
+.pl-node[data-live] .pl-node-head::after { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.pl-node[data-live="idle"] .pl-node-head::after { content: none; }
+.pl-node[data-live="working"] .pl-node-head::after, .pl-node[data-live="quiet"] .pl-node-head::after { background: var(--ok); }
+.pl-node[data-live="waiting"] .pl-node-head::after { background: var(--warn); }
+.pl-node[data-live="working"] .pl-node-head::after { animation: breathe 1.6s ease-in-out infinite; }
 
 /* One chip per line (20 px + a 4 px gap: pipeline-layout.js CHIP_H), the title cut to fit. */
 .pl-chips { display: flex; flex-direction: column; gap: 4px; padding: 0 6px 6px; min-width: 0; }
