@@ -14,7 +14,7 @@ import path from 'node:path'
 
 process.env.FACTORY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'predict-routes-test-'))
 const F = await import('../flows.mjs')
-const { makePredictRoute } = await import('../predict-routes.mjs')
+const { makePredictRoute, storedFlows } = await import('../predict-routes.mjs')
 const { readAlertState } = await import('../predict-state.mjs')
 
 const DATA = process.env.FACTORY_DATA_DIR
@@ -95,6 +95,15 @@ test('route.alerts() is the same answer as GET /api/alerts, for the phone Agents
   assert.equal(r.status, 200)
   assert.deepEqual(r.body.alerts.map(a => a.key), ['stuck:a:ask'])
   assert.deepEqual(r.body.alerts.map(a => a.text), (await get('/api/alerts')).body.alerts.map(a => a.text))
+})
+
+test('a solo walkthrough is no flow to predict: no stuck alert, no stage history, no token placement', async () => {
+  // spec 2026-12-18-solo-walkthrough-design.md: solo flows stay out of the orchestration, predictions included
+  const stuck = { nodes: [{ id: 'q', type: 'ask', kind: 'yesno', title: 'Go on?', at: iso(NOW - 30 * HOUR), answer: null }] }
+  put(flow('a', stuck))
+  put(flow('solo-flin-1', { ...stuck, agent: 'Solo', solo: { task: 'FLIN-1', sessions: {}, lastAt: iso(NOW - 30 * HOUR), folded: 0, seq: 1, live: 'idle' } }))
+  assert.deepEqual(storedFlows().map(f => f.id), ['a'])
+  assert.deepEqual((await route.alerts()).body.alerts.map(a => a.key), ['stuck:a:ask'])
 })
 
 test('alerts off in config: an empty answer that says so', async () => {

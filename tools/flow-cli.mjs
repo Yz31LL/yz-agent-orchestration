@@ -177,6 +177,27 @@ const ok = (out) => ({ out, code: 0 })
 export const TRASHED = id => `Flow ${id} was deleted by the user: it is in the flow archive. Stop work on it; only the user can restore it.`
 /** `flow new` on a deleted id: the deleted flow keeps its id while it waits in the flow archive. */
 const TRASHED_NEW = id => `Flow ${id} was deleted and is in the flow archive. Pick another id.`
+/**
+ * What every command on a solo flow answers (flows.mjs validateSolo, solo-flow.mjs): the dashboard wrote that flow
+ * for a session working alone, and it is the only writer. One line, so the agent stops.
+ */
+export const SOLO_FLOW = id => `Flow ${id} is a solo walkthrough the dashboard writes by itself. Leave it alone; start your own flow with flow new.`
+/**
+ * What `new`, and `write` of a flow not stored yet, answer for an id in the solo- space: solo-flow.mjs flowIdOf
+ * computes its ids there, and a pass takes an id no solo flow holds as free, so an agent's flow at one would be
+ * overwritten. A flow already stored under such an id keeps working.
+ */
+export const SOLO_ID = id => `Flow ids starting with solo- are kept for the walkthroughs the dashboard writes by itself. Pick another id than ${id}.`
+const inSoloSpace = id => typeof id === 'string' && id.startsWith('solo-')
+
+/** True when the stored flow `id` is a solo one. A missing or unreadable file is not. */
+function isSoloFlow(id) {
+  try {
+    return Boolean(readFlow(id)?.solo)
+  } catch {
+    return false
+  }
+}
 
 /**
  * The dashboard shows why the user is asked under every question (flows.mjs askReason). An ask with no
@@ -207,6 +228,7 @@ function cmdNew(f, { by, config }) {
   if (!by) return fail(NO_NAME)
   const [id, title] = f._
   if (isTrashed(id)) return fail(TRASHED_NEW(id))
+  if (inSoloSpace(id)) return fail(SOLO_ID(id))
   createFlow({ id, title, agent: by, tickets: tickets(f.tickets), env: f.env, why: f.why, route: newRoute(f.type, by, by, config) })
   const pile = pileUp(config)
   return pile ? { ...ok(`Flow ${id} created`), err: pile } : ok(`Flow ${id} created`)
@@ -334,6 +356,10 @@ function cmdWrite(f, { by, cwd, config }) {
   }
   if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return fail('flow must be a JSON object')
   if (isTrashed(incoming.id)) return fail(TRASHED(incoming.id)) // a write would bring the deleted flow back
+  if (isSoloFlow(incoming.id)) return fail(SOLO_FLOW(incoming.id)) // a rewrite would replace the dashboard's walkthrough
+  // and a solo field in the file would make one: the flow would leave the board (listFlows) and refuse every command
+  if (incoming.solo !== undefined) return fail(SOLO_FLOW(incoming.id))
+  if (inSoloSpace(incoming.id) && !readFlow(incoming.id)) return fail(SOLO_ID(incoming.id))
   if (incoming.agent === undefined) {
     if (!by) return fail(NO_NAME)
     incoming.agent = by
@@ -573,6 +599,7 @@ export function runFlow(argv, { by, cwd, git, config } = {}) {
     const f = flags(rest, cmd === 'summary' ? SUMMARY_REPEAT : cmd === 'qa' ? QA_REPEAT : undefined, booleans)
     // Every command but new, write and list names its flow first (say, change and pr too): one guard for them all.
     if (!['new', 'write', 'list', 'rules'].includes(cmd) && isTrashed(f._[0])) return fail(TRASHED(f._[0]))
+    if (!['new', 'write', 'list', 'rules'].includes(cmd) && isSoloFlow(f._[0])) return fail(SOLO_FLOW(f._[0]))
     // every write of this command is checked against this config's pipeline (flows.mjs, the Senior gate)
     return withPipeline(config, () => command(f, { by, cwd, argv: rest, ...(git ? { git } : {}), ...(config ? { config } : {}) }))
   } catch (err) {

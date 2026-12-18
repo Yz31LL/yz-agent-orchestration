@@ -93,6 +93,8 @@ export const NODE_STATUS = ['todo', 'doing', 'done', 'blocked', 'skipped']
 export const NODE_TYPES = ['step', 'check', 'ask', 'note']
 export const EVIDENCE_KINDS = ['commit', 'diff', 'test', 'shot', 'url', 'note']
 export const ASK_KINDS = ['yesno', 'text']
+/** What a solo flow says its session is doing: the words of public/pipeline-live.js (solo-flow.mjs sets it). */
+export const SOLO_LIVE = ['working', 'quiet', 'waiting', 'idle']
 
 const SLUG = /^[a-z0-9-]+$/
 const TICKET = /^[A-Z]+-\d+$/
@@ -116,6 +118,26 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+
 const isIsoTime = (v) => typeof v === 'string' && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v))
 const flowFile = (id) => path.join(FLOWS_DIR, id + '.json')
 
+/**
+ * A solo flow's own field (solo-flow.mjs writes it; the spec is docs/superpowers/specs/2026-12-18-solo-walkthrough-design.md):
+ * which task it is, how far each session was read, when its newest step happened, how many old steps were folded
+ * away, the next node number, and what its session is doing now. ⚠️ Its PRESENCE is what makes a flow solo:
+ * listFlows skips such a flow unless asked, and the flow CLI refuses it.
+ */
+function validateSolo(solo) {
+  if (!solo || typeof solo !== 'object' || Array.isArray(solo)) return ['solo must be a JSON object']
+  const problems = []
+  const count = v => Number.isInteger(v) && v >= 0
+  if (!isText(solo.task)) problems.push('solo.task must be non-empty text')
+  if (!solo.sessions || typeof solo.sessions !== 'object' || Array.isArray(solo.sessions)) problems.push('solo.sessions must be a JSON object')
+  else for (const [id, s] of Object.entries(solo.sessions)) if (!isIsoTime(s?.readTo)) problems.push(`solo.sessions.${id}.readTo must be a time`)
+  if (!isIsoTime(solo.lastAt)) problems.push('solo.lastAt must be a time')
+  if (!count(solo.folded)) problems.push('solo.folded must be a whole number, 0 or more')
+  if (!count(solo.seq)) problems.push('solo.seq must be a whole number, 0 or more')
+  if (!SOLO_LIVE.includes(solo.live)) problems.push(`solo.live ${oneOf(SOLO_LIVE)}`)
+  return problems
+}
+
 // ═══ Validation ═══
 
 /** Every problem with a flow's shape, one line each; `[]` when it is valid. */
@@ -137,6 +159,7 @@ export function validateFlow(flow) {
   if (flow.signoff !== undefined) problems.push(...validateSignoff(flow.signoff, isIsoTime))
   if (flow.completedBy !== undefined && flow.completedBy !== 'you') problems.push('completedBy must be you')
   if (flow.retro !== undefined) problems.push(...validateRetro(flow.retro)) // the server's retrospective (learn-retro-text.mjs)
+  if (flow.solo !== undefined) problems.push(...validateSolo(flow.solo))
   if (!Array.isArray(flow.nodes)) return [...problems, 'nodes must be a list']
 
   const allIds = new Set(flow.nodes.map(n => n?.id))
@@ -355,8 +378,11 @@ export function listFlowIds() {
  * `{ archived: 'any' }` lists both (for a caller that looks a flow up, never for a board). `tally`, when
  * given, gets `archived`: how many valid flows are archived, whatever the filter
  * (the page's `Archived · N` link), counted in the same pass and before `derive`.
+ * Solo flows (a `solo` field) are left out the same way: `{ solo: true }` lists ONLY them and `{ solo: 'any' }`
+ * both, and the `archived` tally follows that solo selection. ⚠️ Only a caller that SHOWS or WRITES solo flows
+ * may ask (test/flows-solo.test.mjs holds the allow list).
  */
-export function listFlows({ open, waiting, agent, ticket, archived } = {}, tally = null) {
+export function listFlows({ open, waiting, agent, ticket, archived, solo } = {}, tally = null) {
   const flows = []
   const invalid = []
   if (tally) tally.archived = 0
@@ -365,6 +391,8 @@ export function listFlows({ open, waiting, agent, ticket, archived } = {}, tally
     try { flow = readFlow(id) } catch (err) { invalid.push({ id, problems: [`not valid JSON: ${err.message}`] }); continue }
     const problems = validateFlow(flow)
     if (problems.length) { invalid.push({ id, problems }); continue }
+    // a solo flow (solo-flow.mjs) is a session working alone, never orchestration work: skipped unless asked for
+    if (solo !== 'any' && Boolean(solo) !== Boolean(flow.solo)) continue
     if (tally && flow.archivedAt) tally.archived++
     if (archived !== 'any' && Boolean(archived) !== Boolean(flow.archivedAt)) continue
     flow.derived = derive(flow)
@@ -456,7 +484,8 @@ export function writeFlow(flow, { stamp = true } = {}) {
   }
   if (stamp || !isText(flow.updatedAt)) flow.updatedAt = now()
   writeAtomic(flowFile(flow.id), JSON.stringify(flow, null, 1))
-  if (before && before !== flow.status) recordFlowStatus(flow.id, before, flow.status)
+  // a solo flow is the user's own work at the keyboard: nothing to tell them about it when they come back
+  if (!flow.solo && before && before !== flow.status) recordFlowStatus(flow.id, before, flow.status)
   return flow
 }
 
