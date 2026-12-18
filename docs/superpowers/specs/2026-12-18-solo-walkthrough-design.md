@@ -194,6 +194,12 @@ never rebuilds a flow from scratch:
    (for example `Edited 6 files` becomes `Edited 9 files`). Otherwise append.
 4. Move `readTo` forward.
 
+A tool call is in a transcript before its result is. The watcher does not read past a call that is still
+running: that call, and everything at or after its time, waits for a later pass. So a test step is written
+once, with its verdict. A call with no result after 15 minutes is read as it stands, so a result that never
+comes cannot stall a walkthrough. A test started in the background, whose result the agent reads from a log
+later, is not covered by this: its step can read `Ran tests` with no verdict.
+
 Stored steps stay after the session closes and its transcript is gone.
 
 ### Size
@@ -280,7 +286,7 @@ The solo session's card on Home gets a **Walkthrough** link to the flow for the 
 ### How live it is
 
 The watcher runs every 20 seconds and the page polls every 15, so a step can show up to about half a minute
-after it happens.
+after it happens. A step for a long call, such as a test run, shows when the call finishes.
 
 ## 6. Not in this build
 
@@ -296,7 +302,7 @@ after it happens.
 All with `node --test`, written before the code they cover.
 
 - **The rules (`solo-flow.mjs`):** which sessions are solo; how tasks split, including a request with no ticket
-  and its follow-ups; no flow for looking alone; flow ids; steps added only past `readTo`; a `doing` step extended, not
+  and its follow-ups; no flow for looking alone; flow ids; steps added only past `readTo`; a call still running not read past, and read after 15 minutes; a `doing` step extended, not
   duplicated; the 40 step fold; the finish rule at 29 and 30 minutes, on a landed branch, and reopening; notes
   into the story, cut at a whole word; the 24 hour first start.
 - **The store:** `listFlows` skips solo flows by default, lists only them with `solo: true` and both with

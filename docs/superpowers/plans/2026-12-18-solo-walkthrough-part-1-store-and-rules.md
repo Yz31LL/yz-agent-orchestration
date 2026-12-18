@@ -19,6 +19,7 @@
 - No model call anywhere in this feature.
 - A solo flow stores step titles, times, file paths and the agent's own one-line updates. It never stores command output or file contents.
 - A flow keeps its newest 40 steps (`SOLO.maxSteps`). A finished flow needs 30 minutes with nothing new (`SOLO.idleMs`). New flows come only from events in the last 24 hours (`SOLO.firstStartMs`).
+- A tool call is in a transcript before its result is. A pass does not read past a call that is still running; a call with no result after 15 minutes (`SOLO.pendingMs`) is read as it stands. (Added before Task 6 was built, see the spec, "Adding, never rebuilding".)
 - Every new source file goes on `checkList` in `package.json` (`node --check <file>`), or `node tools/check.mjs` does not cover it.
 - The repo's working tree uses CRLF line endings. Keep a file's existing line endings when editing it.
 - Commits: the repo's git user is the sole author. No co-author line and no tool attribution. No double quote and no apostrophe in a commit message.
@@ -908,7 +909,10 @@ git commit -m "Turn a solo session events into steps, notes and a story"
 - Modify: `solo-flow.mjs`
 - Test: `test/solo-flow.test.mjs` (append)
 
+**Amended 2026-12-18, before this task was built.** The first version of this task read every event in the feed, a tool call still running included. A test read while it ran was filed as `Ran tests` with no verdict, and `readTo` moved past it for good, though the spec says a test step reads `Ran tests: passed` or `failed`. So this task now adds one constant, `SOLO.pendingMs`, and one rule, `holdAt`: a pass reads nothing at or after the time of the first tool call that has no result yet. The test helpers below give every finished tool call a `doneAt`, the way the transcript feed does (`transcripts.mjs` sets `doneAt` when the result arrives).
+
 **Interfaces:**
+- Changes, in `solo-flow.mjs`: `SOLO` gains `pendingMs: 900_000` (15 minutes).
 - Consumes: `classify`, `keyEvents`, `resolveBackgroundTests` from `flow-keys.mjs` (Task 3); everything from Tasks 4 and 5.
 - Produces, exported from `solo-flow.mjs`:
 
@@ -937,10 +941,14 @@ const ctx = (extra = {}) => ({ idsOfTree: () => [], keyOfId: id => id, titleOf: 
 const ev = {
   user: (sec, text) => ({ kind: 'user', t: at(sec), text }),
   say: (sec, text) => ({ kind: 'text', t: at(sec), text }),
-  edit: (sec, file) => ({ kind: 'tool', tool: 'Edit', t: at(sec), file, edits: [{}] }),
-  read: (sec, file) => ({ kind: 'tool', tool: 'Read', t: at(sec), file }),
-  bash: (sec, command) => ({ kind: 'tool', tool: 'Bash', t: at(sec), command, result: '' }),
+  // a tool call that has its result carries `doneAt`, as in the transcript feed (transcripts.mjs)
+  edit: (sec, file) => ({ kind: 'tool', tool: 'Edit', t: at(sec), doneAt: at(sec), file, edits: [{}] }),
+  read: (sec, file) => ({ kind: 'tool', tool: 'Read', t: at(sec), doneAt: at(sec), file }),
+  bash: (sec, command) => ({ kind: 'tool', tool: 'Bash', t: at(sec), doneAt: at(sec), command, result: '' }),
+  // a test run; with no `result` it is still running: the feed holds a call before its result arrives
+  run: (sec, result) => ({ kind: 'tool', tool: 'Bash', t: at(sec), command: 'node --test', testing: true, ...(result == null ? {} : { result, isError: false, doneAt: at(sec + 5) }) }),
 }
+const PASSED = '\u2139 pass 12\n\u2139 fail 0'
 const session = (events, extra = {}) => ({ sessionId: 'd75abf38-b193', name: undefined, events, live: 'working', ...extra })
 const pass = (sessions, stored = [], extra = {}) => S.advance({ sessions, stored, trashed: new Set(), now: NOW, ctx: ctx(), ...extra })
 const byId = (flows, id) => flows.find(f => f.id === id)
@@ -1059,6 +1067,43 @@ test('events older than 24 hours start no flow', () => {
   assert.deepEqual(pass([session(old)]), [])
 })
 
+test('a call still running is not read past, so a test step waits for its verdict', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')]
+  const first = pass([session([...events, ev.run(3410)])])
+  assert.deepEqual(first[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file'])
+  assert.equal(first[0].solo.sessions['d75abf38-b193'].readTo, at(3402))
+  assert.equal(first[0].solo.live, 'working')
+  assert.deepEqual(pass([session([...events, ev.run(3410)])], first), [])
+  const second = pass([session([...events, ev.run(3410, PASSED)])], first)
+  assert.deepEqual(second[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'Ran tests: passed'])
+  assert.equal(second[0].solo.sessions['d75abf38-b193'].readTo, at(3410))
+})
+
+test('what was said in the same moment as the running call waits with it, and is not lost', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js'), ev.say(3410, 'Running the tests.')]
+  const first = pass([session([...events, ev.run(3410)])])
+  assert.equal(first[0].solo.sessions['d75abf38-b193'].readTo, at(3402))
+  assert.equal(first[0].nodes[1].why, undefined)
+  const second = pass([session([...events, ev.run(3410, PASSED)])], first)
+  assert.equal(second[0].nodes[1].why, 'Running the tests.')
+  assert.equal(second[0].nodes[2].title, 'Ran tests: passed')
+})
+
+test('a call with no result after 15 minutes is read as it stands, so a lost result cannot stall the walkthrough', () => {
+  assert.equal(S.SOLO.pendingMs, 15 * 60_000)
+  const out = pass([session([ev.user(2000, 'Fix FLIN-1'), ev.edit(2002, 'a.js'), ev.run(2010), ev.edit(2020, 'b.js')])])
+  assert.deepEqual(out[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'Ran tests', 'Edited 1 file'])
+  assert.equal(out[0].solo.sessions['d75abf38-b193'].readTo, at(2020))
+})
+
+test('a call is waited on until the 15 minutes are up, not a moment less', () => {
+  const events = [ev.user(0, 'Fix FLIN-1'), ev.edit(2, 'a.js'), ev.run(10)]
+  const just = S.advance({ sessions: [session(events)], stored: [], trashed: new Set(), now: T0 + 10_000 + S.SOLO.pendingMs - 1, ctx: ctx() })
+  assert.deepEqual(just[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file'])
+  const over = S.advance({ sessions: [session(events)], stored: [], trashed: new Set(), now: T0 + 10_000 + S.SOLO.pendingMs, ctx: ctx() })
+  assert.deepEqual(over[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'Ran tests'])
+})
+
 test('one session that fails does not stop the others', () => {
   const bad = { sessionId: 'bad-bad-bad', name: undefined, live: 'working', get events() { throw new Error('boom') } }
   const out = pass([bad, session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')])])
@@ -1077,6 +1122,12 @@ In `solo-flow.mjs`, add to the imports:
 
 ```js
 import { classify, keyEvents, resolveBackgroundTests } from './flow-keys.mjs'
+```
+
+Add one line to `SOLO`, after `firstStartMs`:
+
+```js
+  pendingMs: 15 * 60_000, // a tool call with no result yet is waited on this long, then read as it stands (holdAt)
 ```
 
 Add at the end of the file:
@@ -1111,6 +1162,19 @@ function newFlow(id, key, session, items, ctx, at) {
 }
 
 /**
+ * The time this session's reading waits at on this pass, or Infinity. A tool call is in the feed BEFORE its result
+ * is (transcripts.mjs sets `doneAt` when the result arrives). Read then, a test would be filed with no verdict and
+ * `readTo` would move past it for good. So nothing at or after the time of the first call still running is read:
+ * by TIME, not by position, because what the agent said and the call it made in one message share a time, and
+ * `readTo` is a time too. A result that never comes (a killed session) must not stall the walkthrough, so after
+ * SOLO.pendingMs the call is read as it stands.
+ */
+function holdAt(events, now) {
+  const pending = events.find(e => e.kind === 'tool' && !e.doneAt && now - ms(e.t) < SOLO.pendingMs)
+  return pending ? ms(pending.t) : Infinity
+}
+
+/**
  * One session's new events, sorted into the flows they belong to. Returns the id of the flow the session is on
  * now (its newest event's), or null. `flows` is changed in place: steps added, flows created.
  */
@@ -1118,6 +1182,7 @@ function advanceSession(session, flows, { trashed, now, ctx }) {
   const events = session.events.filter(e => e?.t)
   resolveBackgroundTests(events)
   const keys = keyEvents(events, ctx)
+  const hold = holdAt(events, now)
   const read = lastRead(flows, session.sessionId)
   const readTo = read ? ms(read.at) : -Infinity
   // untitled work continues the flow this session was last on when that one is untitled too, until a ticket comes between
@@ -1141,6 +1206,7 @@ function advanceSession(session, flows, { trashed, now, ctx }) {
       id = flowIdOf(key, session.sessionId, e.t)
     }
     current = id
+    if (ms(e.t) >= hold) return // waits for a result (holdAt); the session is still ON this flow
     const done = flows.get(id)?.solo.sessions[session.sessionId]?.readTo
     if (done && ms(e.t) <= ms(done)) return
     if (!flows.has(id) && ms(e.t) < now - SOLO.firstStartMs) return
@@ -1203,6 +1269,7 @@ Notes for a failure, so the rule is fixed and not the test:
 - `a second pass ... returns nothing when nothing changed`: a pass must be idempotent. If a flow comes back changed, find the field that moved (compare the two JSON strings) and stop it moving when no event is new.
 - `a session still working on the task keeps it open`: `live` other than `idle` must win over the 30 minutes.
 - `one session that fails does not stop the others`: the `try` must wrap the whole of one session's work, the `session.events` read included.
+- `a call still running is not read past`: the hold is by time. `readTo` must stay at the last event BEFORE the running call, or the call is skipped as already read on the next pass.
 
 - [ ] **Step 5: Run everything**
 
