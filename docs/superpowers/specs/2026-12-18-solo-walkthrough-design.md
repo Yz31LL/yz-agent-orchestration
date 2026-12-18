@@ -140,13 +140,22 @@ one.
 an allow list (the Flows route, the flow archive route, and the watcher). This keeps the rule true as the code
 grows.
 
+A few modules read every flow file directly (`listFlowIds` and `readFlow`) and so do not pass through that one
+rule: the predictions, the relay sweep and the QA rework notice. Each skips a flow that has a `solo` field, and
+the guard test also fails when a new file calls `listFlowIds` without being on its allow list.
+
 ### Who may write a solo flow
 
 - **The watcher** writes steps, notes, status and the `solo` field.
 - **The user**, through the page's existing routes, may archive, restore and delete one. Those fields are the
   user's, as they are on every flow, and the watcher never changes them.
 - **Agents may not.** Every `flow` CLI command that writes refuses a flow that has a `solo` field, in one line,
-  the same way it refuses a deleted flow today.
+  the same way it refuses a deleted flow today. `flow write` also refuses an incoming flow that carries a `solo`
+  field, so an agent can neither forge a walkthrough nor hide an ordinary flow from the board by marking it
+  solo.
+- **Ids that start with `solo-` are the dashboard's.** An agent cannot create a flow under such an id, so a
+  walkthrough never lands on top of an agent's flow. An ordinary flow that already has such an id keeps
+  working, and the watcher must not overwrite it (Part 2).
 
 ### Orchestration rules and solo flows
 
@@ -158,7 +167,7 @@ grows.
 
 ### Steps
 
-The watcher turns events into steps with `flow-nodes.mjs toNodes`, the code the Flow view uses, so a run of one
+The watcher sorts events with the classification the Flow view uses (`flow-keys.mjs classify`), so a run of one
 kind of action is one step. Each becomes a node in the flow file:
 
 | Flow view node | Stored as | Title |
@@ -167,13 +176,16 @@ kind of action is one step. Each becomes a node in the flow file:
 | explore | `step` | `Explored` |
 | edit | `step` | `Edited 6 files` |
 | test | `check` | `Ran tests: passed`, or `failed` |
-| commit, merge, push | `step`, with the commit as evidence | as the Flow view words them |
+| commit, merge, push | `step`, with the commit as evidence | `Committed`, `Committed 3`, `Merged`, `Pushed`; `Committed and pushed` when one command did both; `Commit failed`, `Merge failed`, `Push failed` when git refused |
 | spawn | `step` | `Spawned subagent` |
 
 - The last node is `doing` while a live solo session is on the task. Every earlier one is `done`.
 - A subagent's own actions are not broken out. Its parent's `Spawned subagent` step stands for them.
 - A message to or from another agent is not a step.
-- A step stores its title, its time and its note. It never stores command output or file contents.
+- A step stores its title, its times and its note, and what it needs to count across passes: its kind, the
+  paths of the files it edited (at most 200), the commit ids, the test verdict, and whether it failed or was
+  pushed. It never stores command output or file contents.
+- A git step that failed is not work: a session whose only action is a refused commit gets no flow.
 
 ### Notes and the story
 
@@ -219,14 +231,20 @@ page shows `Earlier: 25 steps` as the first line.
 
 ### Finishing and reopening
 
-A solo flow moves to `done` when either holds:
+A solo flow moves to `done` when no session is working on the task (the one on it is idle, has moved to
+another task, or has closed) and either holds:
 
-- its branch has landed (the same git check the Flow view uses for its `land` node);
-- no session is working on the task (the one on it is idle, has moved to another task, or has closed) and 30
-  minutes have passed since `solo.lastAt`. A session that is still working keeps its flow open however long it
-  takes.
+- its branch has landed (the same git check the Flow view uses for its `land` node): done at once;
+- 30 minutes have passed since `solo.lastAt`.
 
-If a session works on the task again, the flow goes back to `open` and the new steps are appended.
+A session that is still on the task keeps its flow open however long it takes, landed or not. That includes a
+session waiting on the user: the task is not finished, it is waiting on you.
+
+If a session works on the task again, the flow goes back to `open` and the new steps are appended. A landed
+branch does not close it again until that session stops.
+
+The landed check is not asked of a flow that is already done, and a check that fails counts as not landed, so
+one bad git call cannot stop a pass.
 
 ### First start
 

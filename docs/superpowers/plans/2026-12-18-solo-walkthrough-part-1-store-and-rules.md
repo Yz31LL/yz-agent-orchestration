@@ -1313,3 +1313,13 @@ Part 2 has its own plan. It needs these from Part 1, all in place after Task 6:
 - `isSolo(session, config)`, with `session.own` still to be set: Part 2 must first find out how the dashboard's own `claude -p` runs appear in the session registry (`claude-registry.mjs` reads an `entrypoint` field).
 - `advance({ sessions, stored, trashed, now, ctx })`, with `ctx.idsOfTree`, `ctx.keyOfId`, `ctx.titleOf` and `ctx.landed` built in the server from the worktree list, the ticket sources and the git level check the Flow view already uses.
 - The guard test's allow list already names `solo-watch.mjs`, `factory-routes.mjs` and `trash-routes.mjs`.
+
+Added after the final review of Part 1, for Part 2 to handle:
+
+- **Strip `derived` before `advance`.** `listFlows` adds a `derived` field to each flow it returns, and `writeFlow` does not strip it. Remove it from the stored flows before they go to `advance` (from every one, or the comparison sees a change on every pass).
+- **Map the session state to the live words.** `advance` treats any `live` outside `working | quiet | waiting | idle` as `idle`. The transcript feed says `active` and `testing`; the watcher must translate them (`public/pipeline-live.js` has the rule), or a working session reads as idle and its flow finishes early.
+- **`ctx.landed` is a git check.** `advance` skips it for done flows and treats a throw as not landed; still keep it cheap, it runs for every open solo flow every pass.
+- **Never overwrite a flow that is not solo.** Agents can no longer create `solo-` ids, but an older ordinary flow may sit at one. Before writing a flow `advance` made, check the stored file: if it exists and has no `solo` field, skip it and log once.
+- **Keep the read points of trashed flows.** The session read point is the newest `readTo` on any STORED flow. When the user deletes the flow that holds it, older events are read again, and through the keying they can come back inside another flow. Pass `advance` the read points of trashed flows too.
+- **Cap the cost of a pass.** `listFlows` reads and validates every solo flow file, archived ones too, every 20 seconds, and `advance` stringifies each twice. Skip flows that are done and older than a day unless a session names their task.
+- **Two known limits of reading once** are in the spec ("Adding, never rebuilding"): one task split across an untitled flow and its ticket flow, and untitled work filed under the next ticket on the first pass after a start. Decide whether Part 2 joins them.
