@@ -1,0 +1,320 @@
+# Solo walkthroughs: a live flow for work done without the orchestration
+
+Date: 2026-12-18. Status: design approved in chat, not built.
+
+## The problem
+
+The dashboard follows work in two ways today:
+
+- **The Flows page** lists flows that orchestration agents write themselves with the `flow` commands: a story, a
+  picture, an output and the user's sign-off.
+- **The Flow view** is drawn from transcripts, but only for the coordinator and the named coding agents
+  (`config.codingAgents`).
+
+A single session working alone (no coordinator, no producers, no QA) appears in neither. Most small tickets are
+done that way, so most of a normal day leaves no flow behind.
+
+## The goal
+
+Every task a solo session works on gets a flow on the Flows page, marked **Solo**, with no action from the user
+or the agent. The flow is a live walkthrough: the steps the session took, with the session's own short updates
+as notes.
+
+## Decisions made with the user
+
+| Question | Decision |
+| --- | --- |
+| How does a walkthrough start? | Automatically, when a solo session begins working. |
+| What does one walkthrough cover? | One ticket or task. |
+| Where does it show? | In the Flows list, marked Solo, with a filter. |
+| Where do the notes come from? | From what the agent already says between its actions. No model call. |
+| How does it end? | By itself. The user signs nothing off. |
+| How is it built? | The dashboard writes a real flow file for each solo task. |
+
+## Terms
+
+- **Solo session:** a live session in the watched project that is not the coordinator, not a named coding agent,
+  and not one of the dashboard's own background runs.
+- **Solo flow:** a flow file in `data/flows/` that carries a `solo` field. Only the dashboard writes it.
+- **Watcher:** the server part that reads solo sessions and keeps their solo flows up to date.
+
+## 1. What gets tracked
+
+### Which sessions are solo
+
+A session from `liveSessions()` is solo when all of these hold:
+
+- its `cwd` matches `config.sessionCwdMatch` (already true of every session in that list);
+- its name is not `config.coordinator` and not a key of `config.codingAgents`;
+- it is not pinned (a pinned agent is an orchestration agent whose session is closed);
+- it is not a background run the dashboard itself started (the Ask drawer chat, the stand-up writer, the
+  generators, the answer relay).
+
+**To verify in the plan, not assume:** how the dashboard's own `claude -p` runs appear in the session registry
+(`claude-registry.mjs` reads an `entrypoint` field), and whether that field alone separates them from a session
+the user opened.
+
+### How a session's actions split into tasks
+
+`flow.mjs` already decides which task an event belongs to: a worktree path in it (the ticket ids in that
+branch), else a ticket id it names, else the task of the event before it. A prompt that names nothing takes the
+task of what comes right after it. Solo flows use the same rule. The keying functions in `flow.mjs`
+(`explicitKey`, `keyEvents`, `classify`) are not exported today; the plan moves them to a small shared module
+that both `flow.mjs` and the watcher import, with no change in behaviour for the Flow view.
+
+Two additions for solo work:
+
+- **Work with no ticket and no worktree** becomes a task of its own, titled with the user's request, cut to one
+  short line at a whole word.
+- **Work on files outside the watched project** is a task of its own, named after that folder. Without this, a
+  session that finishes a ticket and then edits another repo would have that work filed under the ticket.
+  **To verify in the plan:** that the feed events carry enough of the path to tell.
+
+### Flow ids and titles
+
+| Task | Flow id | Title |
+| --- | --- | --- |
+| A ticket | `solo-<ticket in lower case>`, for example `solo-flin-289` | The ticket's title when a ticket source knows it, else the ticket id |
+| A worktree whose branch names no ticket | `solo-wt-<worktree slug>` | The branch name |
+| A folder outside the project | `solo-dir-<folder slug>-<first 8 of the session id>` | The folder name |
+| A request with none of those | `solo-ask-<first 8 of the session id>-<n>` | The request, cut short |
+
+A ticket flow is shared across sessions: a new session that picks the ticket up again continues the same flow.
+The other three belong to the one session that did them.
+
+A ticket can have both an orchestrated flow and a solo flow. They are two files and two cards.
+
+## 2. The record, and how it stays apart
+
+### The solo field
+
+```json
+{
+  "id": "solo-flin-289",
+  "title": "Retire the race search secrets",
+  "agent": "Solo",
+  "tickets": ["FLIN-289"],
+  "status": "open",
+  "nodes": [],
+  "output": { "story": [] },
+  "solo": {
+    "task": "FLIN-289",
+    "sessions": { "<session id>": { "readTo": "2026-12-18T07:19:30.000Z" } },
+    "lastAt": "2026-12-18T07:19:30.000Z",
+    "folded": 0,
+    "live": "working"
+  }
+}
+```
+
+- `agent` is the session's name when it has one that fits the store's agent label rule, else `Solo`.
+- `solo.sessions[id].readTo` is the time of the last event from that session already turned into steps.
+- `solo.lastAt` is the time of the newest step, for the finish rule.
+- `solo.folded` is how many old steps were folded away (see section 3).
+- `solo.live` is the session's state when the watcher last looked: `working`, `quiet`, `waiting` or `idle`,
+  the same words as `public/pipeline-live.js`. It is `idle` once no live session is on the task.
+- `validateFlow` checks the shape of `solo` when it is present.
+
+### Keeping solo flows away from the orchestration
+
+About 50 modules read the flow store through `listFlows` or `readFlow`: the Agents diagram, the Output box,
+Human review, QA rework, routing, predictions, the stand-up, the quality critic, the phone view and more. Left
+alone they would treat a solo flow as orchestration work. `pipeline.mjs stageOf` would even place a flow with an
+unknown agent on the coordinator's box, and some of those modules call a model per flow.
+
+**One rule in one place.** `listFlows` gets a `solo` option that works exactly like `archived`:
+
+- left out (the default): solo flows are skipped;
+- `solo: true`: only solo flows;
+- `solo: 'any'`: both.
+
+Only the Flows page route asks for them. No other caller changes, so no other caller can pick one up by
+accident. `readFlow(id)` still reads a solo flow by id; a caller only has such an id if the Flows page gave it
+one.
+
+**A guard test** scans the source for every `listFlows(` call that passes `solo` and fails when one is outside
+an allow list (the Flows route, the flow archive route, and the watcher). This keeps the rule true as the code
+grows.
+
+### Who may write a solo flow
+
+- **The watcher** writes steps, notes, status and the `solo` field.
+- **The user**, through the page's existing routes, may archive, restore and delete one. Those fields are the
+  user's, as they are on every flow, and the watcher never changes them.
+- **Agents may not.** Every `flow` CLI command that writes refuses a flow that has a `solo` field, in one line,
+  the same way it refuses a deleted flow today.
+
+### Orchestration rules switched off for solo flows
+
+In `writeFlow`:
+
+- the Senior hold on moving to `done` is skipped;
+- the status change is not recorded for Home's Since you were away card.
+
+## 3. What a walkthrough holds
+
+### Steps
+
+The watcher turns events into steps with `flow-nodes.mjs toNodes`, the code the Flow view uses, so a run of one
+kind of action is one step. Each becomes a node in the flow file:
+
+| Flow view node | Stored as | Title |
+| --- | --- | --- |
+| brief (the user's request) | `note` | `You asked: <request, cut short>` |
+| explore | `step` | `Explored` |
+| edit | `step` | `Edited 6 files` |
+| test | `check` | `Ran tests: passed`, or `failed` |
+| commit, merge, push | `step`, with the commit as evidence | as the Flow view words them |
+| spawn | `step` | `Spawned subagent` |
+
+- The last node is `doing` while a live solo session is on the task. Every earlier one is `done`.
+- A subagent's own actions are not broken out. Its parent's `Spawned subagent` step stands for them.
+- A step stores its title, its time and its note. It never stores command output or file contents.
+
+### Notes and the story
+
+- The agent's own text between its actions (feed events of kind `text`) rides along as the note of the step it
+  followed, stored in the node's `why`, cut to one line.
+- The newest eight notes are also written to `output.story`, each within the store's limits (140 characters,
+  cut at a whole word), so the Output tab and the card's story line work with no change.
+- A later version may let a session write deliberate notes that take priority. Not in this build.
+
+### Adding, never rebuilding
+
+The dashboard keeps only the newest 500 events of each transcript in memory (`FEED_MAX_EVENTS`). So the watcher
+never rebuilds a flow from scratch:
+
+1. For each solo session, take the events newer than that session's `readTo` on each flow.
+2. Turn them into steps.
+3. If the first new step is the same kind as the flow's last stored step and that step was `doing`, extend it
+   (for example `Edited 6 files` becomes `Edited 9 files`). Otherwise append.
+4. Move `readTo` forward.
+
+Stored steps stay after the session closes and its transcript is gone.
+
+### Size
+
+A flow keeps its newest 40 steps. When there are more, the oldest are removed and `solo.folded` goes up; the
+page shows `Earlier: 25 steps` as the first line.
+
+### Finishing and reopening
+
+A solo flow moves to `done` when either holds:
+
+- its branch has landed (the same git check the Flow view uses for its `land` node);
+- no live solo session is on the task, or the session has moved to another task, and 30 minutes have passed
+  since `solo.lastAt`.
+
+If a session works on the task again, the flow goes back to `open` and the new steps are appended.
+
+### First start
+
+On the first pass after the feature ships, only tasks with an event in the last 24 hours get a flow. Older
+history is not backfilled.
+
+## 4. The watcher in the server
+
+- One timer, every 20 seconds, whether or not a page is open. It skips a pass while the last one still runs.
+- It reuses the cached transcript scans (`scanTranscript`), so it reads no file the status route does not
+  already read.
+- It writes a flow file only when the flow's content changed, so `updatedAt` moves only on real change.
+- Each session is handled in its own try block. An error is logged once per session and the pass goes on.
+- Before creating a flow it checks the trash (`trash.mjs`): a flow the user deleted is not recreated while it
+  waits there.
+- A flow the user archived stays archived. The watcher keeps adding steps and does not clear `archivedAt`.
+
+The rules live in a pure module (`solo-flow.mjs`): sessions, events and stored flows in, flows to write out.
+The timer, the file reads and the writes live in a thin wiring module (`solo-watch.mjs`), like the other
+watchers in the repo.
+
+## 5. The Flows page
+
+### The filter
+
+A switch at the top of the board: **All · Orchestrated · Solo**. It opens on All and is remembered in the
+browser under a `flows.` key like the page's other choices. The page head's count follows the filter.
+
+### The card
+
+A solo flow has no route, so its card drops the route strip and the progress bar:
+
+```
+┌───────────────────────────────────────────────┐
+│ Retire the race search secrets          [Solo]│  the title, the Solo mark
+│ Full suite is green, checking the browser…     │  the newest note
+│ ● Ran tests: passed · 2m                       │  the live dot and the latest step
+│ Solo · 14 steps                                │  who, and how many steps
+│                               Archive   Delete │
+└───────────────────────────────────────────────┘
+```
+
+The dot is `solo.live` drawn with the colours of the Agents diagram's live states: green and breathing for
+working, steady green for quiet, amber for waiting, none when idle or done.
+
+### Where it sits
+
+- `FlowBoard.groups` sorts flows by route today. A solo flow has none, so it is grouped by status: `open` and
+  `blocked` are live, `done` is done, `dropped` is dropped.
+- Solo flows get one column on the board, named Solo, after the agents' columns.
+
+### An opened solo flow
+
+| Tab | For a solo flow |
+| --- | --- |
+| **Live** (new, and the tab it opens on) | The walkthrough: a timeline of the steps, each with its note, the `doing` step last and breathing. New steps scroll into view unless the user has scrolled up. `Earlier: N steps` is the first line when steps were folded. |
+| Output | The story from the notes. The pages from the next project (richer flow output) will go here. |
+| Status, Process | As today. They read the same nodes. |
+| Explain | Hidden. It explains a route through the agents and a QA result, and a solo flow has neither. |
+
+The Live tab is a new small module and stylesheet. It is not shown for an orchestrated flow.
+
+### A way in from the session
+
+The solo session's card on Home gets a **Walkthrough** link to the flow for the task it is on now.
+
+### How live it is
+
+The watcher runs every 20 seconds and the page polls every 15, so a step can show up to about half a minute
+after it happens.
+
+## 6. Not in this build
+
+- Asking the user a question from a solo flow, or answering a session from the page.
+- A route, QA, Security or Senior for solo flows, and any sign-off.
+- Token counts, time predictions, quality scores or retrospectives for solo flows.
+- Sessions in projects other than the watched one.
+- Deliberate notes written by the session.
+- Pages, decks and other rich output inside a flow. That is the next project and gets its own design.
+
+## 7. Tests
+
+All with `node --test`, written before the code they cover.
+
+- **The rules (`solo-flow.mjs`):** which sessions are solo; how tasks split, including a request with no ticket
+  and work outside the project; flow ids; steps added only past `readTo`; a `doing` step extended, not
+  duplicated; the 40 step fold; the finish rule at 29 and 30 minutes, on a landed branch, and reopening; notes
+  into the story, cut at a whole word; the 24 hour first start.
+- **The store:** `listFlows` skips solo flows by default, lists only them with `solo: true` and both with
+  `'any'`; `validateFlow` accepts a good `solo` field and names a bad one; the CLI refuses a solo flow; the
+  Senior hold and the Since note are skipped; an archived solo flow stays archived; a deleted one is not
+  recreated.
+- **The guard:** no `listFlows` caller outside the allow list passes `solo`.
+- **The Flow view:** its existing tests still pass after the keying functions move.
+- **The page:** the filter and its remembered choice; the solo card; grouping by status; the Live tab; Explain
+  hidden.
+- **A real run:** a solo session in the watched project, watched in the browser in light and dark until its
+  walkthrough appears, gains a step, and finishes.
+
+`node tools/check.mjs` must pass, with each new source file added to `checkList` in `package.json`.
+
+## 8. Build order
+
+1. The store rule: the `solo` option on `listFlows`, the `solo` field in `validateFlow`, the CLI refusal, the
+   two skipped orchestration rules, and the guard test.
+2. The keying functions moved out of `flow.mjs` into a shared module.
+3. The watcher's rules (`solo-flow.mjs`), pure, with no wiring.
+4. The watcher switched on in the server (`solo-watch.mjs`).
+5. The Flows page: the filter, the card, the Live tab, the Home link.
+
+Slices 1 to 3 change nothing the user can see and can merge on their own. After slice 4 solo flows exist on
+disk but nothing shows them, so slices 4 and 5 ship together.
