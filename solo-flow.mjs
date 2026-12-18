@@ -15,6 +15,10 @@
 // ⚠️ Only solo-watch.mjs writes what this returns. Nothing here reads or writes a file, and nothing calls a model.
 // A step holds a title, times, file paths and the agent's own one-line update: never command output.
 
+import { OUTCOME } from './flow-nodes.mjs'
+import { clip } from './flow-story.mjs'
+import { testOutcome } from './report.mjs'
+
 export const SOLO = Object.freeze({
   maxSteps: 40, // steps a flow keeps; older ones are folded into `Earlier: N steps`
   idleMs: 30 * 60_000, // with no session working on it this long, a flow is done
@@ -56,3 +60,114 @@ export function flowIdOf(key, sessionId, startedAt) {
 
 /** The ticket ids in a task key: `FLIN-1+FLIN-2` is two, a worktree or untitled work none. */
 export const ticketsOf = key => String(key).split('+').filter(id => TICKET.test(id))
+
+// ═══ Steps ═══
+
+// A run of one of these is ONE step ("Edited 6 files"); a request and a subagent stay one each.
+const COLLAPSE = new Set(['explore', 'edit', 'test', 'commit', 'merge', 'push'])
+// The item kinds that are steps of a walkthrough. A message to or from another agent is not: a solo session has none worth a line.
+const STEP = new Set([...COLLAPSE, 'spawn'])
+const FILES_MAX = 200 // paths one edit step remembers, to count its files across passes
+const STORY_DID = 140 // flow-story.mjs STORY_MAX.did
+const oneLine = s => String(s ?? '').replace(/\s+/g, ' ').trim()
+const firstLine = s => String(s ?? '').trim().split('\n')[0]
+
+/** What a step is called, from what it has counted so far. */
+function titleOf(s) {
+  switch (s.kind) {
+    case 'explore': return 'Explored'
+    case 'edit': return s.files.length ? `Edited ${s.files.length} ${s.files.length === 1 ? 'file' : 'files'}` : 'Edited via shell'
+    case 'test': return s.verdict ? `Ran tests: ${s.verdict}` : 'Ran tests'
+    case 'commit': return s.commits.length > 1 ? `Committed ${s.commits.length}` : 'Committed'
+    case 'merge': return 'Merged'
+    case 'push': return 'Pushed'
+    default: return 'Spawned subagent'
+  }
+}
+
+/** How a test run ended, in a word, or '' while that is not known (report.mjs testOutcome; a background run read later, flow-keys.mjs). */
+function verdictOf(ev) {
+  const v = ev?._later?.verdict || (ev?.result != null ? OUTCOME[testOutcome(ev)] : '')
+  return v === 'pass' ? 'passed' : v === 'fail' ? 'failed' : ''
+}
+
+function newNode(flow, type, title, extra) {
+  const node = { id: `n${++flow.solo.seq}`, type, title, ...extra }
+  flow.nodes.push(node)
+  return node
+}
+
+/** Fold one more item into the step it belongs to, and say the step again. */
+function absorb(node, it) {
+  const s = node.solo
+  s.t2 = it.t
+  if (it.type === 'edit') {
+    if (it.shell) s.shell = (s.shell || 0) + 1
+    else if (it.file && !s.files.includes(it.file) && s.files.length < FILES_MAX) s.files.push(it.file)
+  }
+  if (it.type === 'test') s.verdict = verdictOf(it.ev) || s.verdict
+  if (it.type === 'commit') {
+    for (const c of it.commits || []) {
+      if (!c?.sha || s.commits.includes(c.sha)) continue
+      s.commits.push(c.sha)
+      node.evidence = [...(node.evidence || []), { kind: 'commit', ref: c.sha, label: clip(oneLine(c.subject) || c.sha, 80) }]
+    }
+  }
+  node.title = titleOf(s)
+}
+
+/** Every step in progress is finished: nothing more will be added to it. */
+export function closeSteps(flow) {
+  for (const n of flow.nodes) if (n.status === 'doing') n.status = 'done'
+  return flow
+}
+
+/**
+ * Add classified events (flow-keys.mjs classify, oldest first) to the flow's steps. The step in progress is
+ * extended when the next item is the same kind; anything else closes it and starts a new one. The agent's own
+ * prose becomes the note of the step it followed.
+ */
+export function applyItems(flow, items) {
+  let last = flow.nodes[flow.nodes.length - 1] || null
+  for (const it of items) {
+    if (it.type === 'note') {
+      const note = clip(oneLine(it.text), SOLO.note)
+      if (last && note) last.why = note
+      continue
+    }
+    if (it.type === 'brief') {
+      closeSteps(flow)
+      last = newNode(flow, 'note', `You asked: ${clip(oneLine(firstLine(it.text)), SOLO.title) || 'something'}`, { solo: { kind: 'brief', t: it.t, t2: it.t } })
+      continue
+    }
+    if (!STEP.has(it.type)) continue
+    const same = last?.status === 'doing' && last.solo?.kind === it.type && COLLAPSE.has(it.type)
+    if (!same) {
+      closeSteps(flow)
+      const solo = { kind: it.type, t: it.t, t2: it.t }
+      if (it.type === 'edit') solo.files = []
+      if (it.type === 'commit') solo.commits = []
+      last = newNode(flow, it.type === 'test' ? 'check' : 'step', '', { status: 'doing', solo })
+    }
+    absorb(last, it)
+  }
+  return flow
+}
+
+/** Keep the newest SOLO.maxSteps nodes; count the rest in solo.folded (the page says `Earlier: N steps`). */
+export function fold(flow) {
+  const over = flow.nodes.length - SOLO.maxSteps
+  if (over > 0) {
+    flow.nodes.splice(0, over)
+    flow.solo.folded += over
+  }
+  return flow
+}
+
+/** The newest notes as the flow's story (flow-story.mjs): who, what they said, and when. */
+export function storyOf(flow) {
+  return flow.nodes
+    .filter(n => n.why)
+    .slice(-SOLO.storyLines)
+    .map((n, i) => ({ id: `s${i + 1}`, who: flow.agent, did: clip(n.why, STORY_DID), at: n.solo?.t2 || flow.solo.lastAt }))
+}
