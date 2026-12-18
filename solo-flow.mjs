@@ -17,7 +17,8 @@
 
 import { OUTCOME } from './flow-nodes.mjs'
 import { classify, keyEvents, resolveBackgroundTests } from './flow-keys.mjs'
-import { clip } from './flow-story.mjs'
+import { AGENT_LABEL, SOLO_LIVE } from './flows.mjs'
+import { clip, YOU } from './flow-story.mjs'
 import { testOutcome } from './report.mjs'
 
 export const SOLO = Object.freeze({
@@ -30,9 +31,6 @@ export const SOLO = Object.freeze({
   note: 160, // one note on a step
 })
 
-/** flows.mjs AGENT_LABEL: what the store accepts as a flow's agent. MUST CHANGE IN LOCKSTEP. */
-const AGENT_LABEL = /^[A-Za-z0-9 ._-]{1,40}$/
-const YOU = /^\s*you\s*$/i // flow-story.mjs keeps that name for the user's own story lines
 const TICKET = /^[A-Z]+-\d+$/
 const slug = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
@@ -47,7 +45,10 @@ export function isSolo(session, config) {
   return !Object.hasOwn(config.codingAgents || {}, session.name ?? '')
 }
 
-/** The agent a solo flow is filed under: the session's name when the store takes it, else Solo. */
+/**
+ * The agent a solo flow is filed under: the session's name when the store takes it (flows.mjs AGENT_LABEL, and not
+ * the name flow-story.mjs YOU keeps for the user's own story lines), else Solo.
+ */
 export const agentOf = session => (AGENT_LABEL.test(session?.name ?? '') && !YOU.test(session.name) ? session.name : 'Solo')
 
 /**
@@ -69,6 +70,9 @@ export const ticketsOf = key => String(key).split('+').filter(id => TICKET.test(
 const COLLAPSE = new Set(['explore', 'edit', 'test', 'commit', 'merge', 'push'])
 // The item kinds that are steps of a walkthrough. A message to or from another agent is not: a solo session has none worth a line.
 const STEP = new Set([...COLLAPSE, 'spawn'])
+// A git step says whether it went through: a hook can refuse a commit, and read once, a false `Committed` would stay.
+const GIT_FAILED = { commit: 'Commit failed', merge: 'Merge failed', push: 'Push failed' }
+const gitFailed = it => Object.hasOwn(GIT_FAILED, it.type) && Boolean(it.ev?.isError)
 const FILES_MAX = 200 // paths one edit step remembers, to count its files across passes
 const STORY_DID = 140 // flow-story.mjs STORY_MAX.did
 const oneLine = s => String(s ?? '').replace(/\s+/g, ' ').trim()
@@ -76,12 +80,14 @@ const firstLine = s => String(s ?? '').trim().split('\n')[0]
 
 /** What a step is called, from what it has counted so far. */
 function titleOf(s) {
+  if (s.failed) return GIT_FAILED[s.kind]
+  const pushed = s.pushed ? ' and pushed' : '' // `git commit && git push` is one item (flow-keys.mjs classify)
   switch (s.kind) {
     case 'explore': return 'Explored'
     case 'edit': return s.files.length ? `Edited ${s.files.length} ${s.files.length === 1 ? 'file' : 'files'}` : 'Edited via shell'
     case 'test': return s.verdict ? `Ran tests: ${s.verdict}` : 'Ran tests'
-    case 'commit': return s.commits.length > 1 ? `Committed ${s.commits.length}` : 'Committed'
-    case 'merge': return 'Merged'
+    case 'commit': return `${s.commits.length > 1 ? `Committed ${s.commits.length}` : 'Committed'}${pushed}`
+    case 'merge': return `Merged${pushed}`
     case 'push': return 'Pushed'
     default: return 'Spawned subagent'
   }
@@ -108,6 +114,14 @@ function absorb(node, it) {
     else if (it.file && !s.files.includes(it.file) && s.files.length < FILES_MAX) s.files.push(it.file)
   }
   if (it.type === 'test') s.verdict = verdictOf(it.ev) || s.verdict
+  if (Object.hasOwn(GIT_FAILED, it.type)) {
+    // the NEWEST item of the run says whether the step failed; a push only counts when the command went through
+    if (gitFailed(it)) s.failed = true
+    else {
+      delete s.failed
+      if (it.pushed) s.pushed = true
+    }
+  }
   if (it.type === 'commit') {
     for (const c of it.commits || []) {
       if (!c?.sha || s.commits.includes(c.sha)) continue
@@ -177,8 +191,13 @@ export function storyOf(flow) {
 // ═══ One pass ═══
 
 // A task gets a flow only once the session DID something on it: a question, or a look around, is not a walkthrough.
+// A git command that failed did nothing; a test run is work whatever its verdict.
 const WORK = new Set(['edit', 'test', 'commit', 'merge', 'push'])
+const isWork = it => WORK.has(it.type) && !gitFailed(it)
 const ms = iso => Date.parse(iso)
+// What a session is doing, in a word the store takes (flows.mjs SOLO_LIVE). The transcript feed has words of its own
+// (`active`): any other word is read as idle, or the flow would fail validateFlow on every pass.
+const liveOf = session => (SOLO_LIVE.includes(session?.live) ? session.live : 'idle')
 // classify (flow-keys.mjs) asks these of its context for messages between agents; a solo session's are not steps.
 const CLASSIFY_CTX = { nameOf: (key, fallback) => fallback || key || '', coordinator: '', subById: new Map() }
 
@@ -217,7 +236,8 @@ function holdAt(events, now) {
 
 /**
  * One session's new events, sorted into the flows they belong to. Returns the id of the flow the session is on
- * now (its newest event's), or null. `flows` is changed in place: steps added, flows created.
+ * now (its newest event's), or null. Its changes (steps added, flows created) reach `flows` only when the whole
+ * session went through.
  */
 function advanceSession(session, flows, { trashed, now, ctx }) {
   const events = session.events.filter(e => e?.t)
@@ -261,7 +281,7 @@ function advanceSession(session, flows, { trashed, now, ctx }) {
   for (const [id, { key, items }] of batches) {
     let flow = flows.has(id) ? structuredClone(flows.get(id)) : null
     if (!flow) {
-      if (trashed.has(id) || !items.some(it => WORK.has(it.type))) continue
+      if (trashed.has(id) || !items.some(isWork)) continue
       flow = newFlow(id, key, session, items, ctx, items[0].t)
     }
     applyItems(flow, items)
@@ -277,6 +297,15 @@ function advanceSession(session, flows, { trashed, now, ctx }) {
   return current && flows.has(current) ? current : null
 }
 
+/** ctx.landed, where a check that throws counts as not landed: one bad git call must not stop the pass. */
+function landed(ctx, task) {
+  try {
+    return Boolean(ctx.landed(task))
+  } catch {
+    return false
+  }
+}
+
 export function advance({ sessions, stored, trashed = new Set(), now, ctx }) {
   const flows = new Map(stored.map(f => [f.id, structuredClone(f)]))
   const before = new Map(stored.map(f => [f.id, JSON.stringify(f)]))
@@ -284,7 +313,8 @@ export function advance({ sessions, stored, trashed = new Set(), now, ctx }) {
   for (const s of sessions) {
     try {
       const id = advanceSession(s, flows, { trashed, now, ctx })
-      if (id && (s.live !== 'idle' || !on.has(id))) on.set(id, s.live)
+      const live = liveOf(s)
+      if (id && (live !== 'idle' || !on.has(id))) on.set(id, live)
     } catch {
       // one transcript that cannot be read must not stop the others; solo-watch.mjs logs it
     }
@@ -293,8 +323,10 @@ export function advance({ sessions, stored, trashed = new Set(), now, ctx }) {
   for (const flow of flows.values()) {
     const live = on.get(flow.id) || 'idle'
     flow.solo.live = live
+    // Done once no session is working on it AND its branch landed or 30 minutes passed. A session still on it keeps
+    // it open, landed or not (new work reopens a flow). Quiet first: landed is a git check, asked only when needed.
     const quiet = now - ms(flow.solo.lastAt) >= SOLO.idleMs
-    if (ctx.landed(flow.solo.task) || (live === 'idle' && quiet)) flow.status = 'done'
+    if (live === 'idle' && flow.status !== 'done' && (quiet || landed(ctx, flow.solo.task))) flow.status = 'done'
     if (flow.status === 'done') closeSteps(flow)
     else if (!on.has(flow.id)) closeSteps(flow) // nobody is on it now: nothing is in progress, though it is not done yet
     fold(flow)

@@ -266,9 +266,44 @@ test('a flow whose session has closed is done after the 30 minutes too', () => {
   assert.equal(S.advance({ sessions: [], stored: first, trashed: new Set(), now: T0 + 10_000 + S.SOLO.idleMs, ctx: ctx() })[0].status, 'done')
 })
 
-test('a flow whose branch landed is done at once', () => {
-  const out = pass([session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')])], [], { ctx: ctx({ landed: key => key === 'FLIN-1' }) })
+test('a flow whose branch landed is done at once when no session is working on it', () => {
+  const sessions = [session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')], { live: 'idle' })]
+  const landed = { ctx: ctx({ landed: key => key === 'FLIN-1' }) }
+  const out = pass(sessions, [], landed)
   assert.equal(out[0].status, 'done')
+  assert.ok(out[0].nodes.every(n => n.status !== 'doing'))
+  assert.deepEqual(pass(sessions, out, landed), [])
+})
+
+test('a landed branch does not finish a flow a session is still working on', () => {
+  const sessions = [session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')], { live: 'working' })]
+  const landed = { ctx: ctx({ landed: () => true }) }
+  const out = pass(sessions, [], landed)
+  assert.equal(out[0].status, 'open')
+  assert.equal(out[0].nodes[out[0].nodes.length - 1].status, 'doing')
+  assert.deepEqual(pass(sessions, out, landed), [])
+})
+
+test('one landed check that fails does not stop the pass: that flow counts as not landed', () => {
+  const sessions = [
+    session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')], { live: 'idle' }),
+    session([ev.user(3400, 'Fix FLIN-2'), ev.edit(3402, 'b.js')], { live: 'idle', sessionId: 'eeeeeeee-2222' }),
+  ]
+  const shaky = { ctx: ctx({ landed: key => { if (key === 'FLIN-1') throw new Error('git is busy'); return true } }) }
+  const out = pass(sessions, [], shaky)
+  assert.equal(byId(out, 'solo-flin-1').status, 'open')
+  assert.equal(byId(out, 'solo-flin-2').status, 'done')
+  assert.deepEqual(pass(sessions, out, shaky), [])
+})
+
+test('a flow already done with nothing new is not asked about its branch again', () => {
+  const first = pass([session([ev.user(0, 'Fix FLIN-1'), ev.edit(10, 'a.js')])], [], { now: T0 + 20_000 })
+  const done = S.advance({ sessions: [], stored: first, trashed: new Set(), now: T0 + 2 * 3600_000, ctx: ctx() })
+  assert.equal(done[0].status, 'done')
+  let calls = 0
+  const out = S.advance({ sessions: [], stored: done, trashed: new Set(), now: T0 + 3 * 3600_000, ctx: ctx({ landed: () => { calls++; return false } }) })
+  assert.deepEqual(out, [])
+  assert.equal(calls, 0)
 })
 
 test('new work on a finished flow reopens it', () => {
@@ -348,4 +383,64 @@ test('a session whose pass fails partway writes nothing, so nothing is lost: the
   const second = pass([session(events), other], first)
   assert.deepEqual(byId(second, 'solo-flin-1').nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'You asked: and FLIN-1 again', 'Edited 1 file'])
   assert.deepEqual(byId(second, 'solo-flin-2').nodes.map(n => n.title), ['You asked: Fix FLIN-2', 'Edited 1 file'])
+})
+
+test('a live word the store does not know is read as idle, so the flow it gives is still one the store takes', () => {
+  // the transcript feed says `active`; flows.mjs SOLO_LIVE has working, quiet, waiting and idle
+  const out = pass([session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')], { live: 'active' })])
+  assert.equal(out[0].solo.live, 'idle')
+  assert.deepEqual(validateFlow(out[0]), [])
+})
+
+// ═══ Git steps say what really happened ═══
+
+const git = (type, sec, { failed = false, pushed, sha } = {}) => ({
+  type, t: at(sec), ...(type === 'commit' ? { commits: sha ? [{ sha, subject: 'A change' }] : [] } : {}), ...(pushed === undefined ? {} : { pushed }),
+  ev: { kind: 'tool', tool: 'Bash', t: at(sec), doneAt: at(sec), command: `git ${type}`, result: failed ? 'error: the hook refused it' : '', isError: failed },
+})
+
+test('a commit, merge or push that failed is said as failed', () => {
+  const f = S.applyItems(blank(), [git('commit', 1, { failed: true })])
+  assert.deepEqual(titles(f), ['Commit failed'])
+  assert.equal(f.nodes[0].solo.failed, true)
+  assert.equal(f.nodes[0].status, 'doing')
+  assert.deepEqual(titles(S.applyItems(blank(), [git('merge', 1, { failed: true })])), ['Merge failed'])
+  assert.deepEqual(titles(S.applyItems(blank(), [git('push', 1, { failed: true })])), ['Push failed'])
+  assert.deepEqual(validateFlow(f), [])
+})
+
+test('a failed commit followed by a good one in the same run is said as committed', () => {
+  const f = S.applyItems(blank(), [git('commit', 1, { failed: true }), git('commit', 2, { sha: 'a08f496' })])
+  assert.deepEqual(titles(f), ['Committed'])
+  assert.equal(f.nodes[0].solo.failed, undefined)
+  assert.deepEqual(f.nodes[0].evidence.map(e => e.ref), ['a08f496'])
+  // and the newest item rules the other way round too
+  assert.deepEqual(titles(S.applyItems(blank(), [git('commit', 1, { sha: 'a08f496' }), git('commit', 2, { failed: true })])), ['Commit failed'])
+})
+
+test('a commit or merge that pushed in the same command says so', () => {
+  assert.deepEqual(titles(S.applyItems(blank(), [git('commit', 1, { sha: 'a08f496', pushed: true })])), ['Committed and pushed'])
+  const three = S.applyItems(blank(), [git('commit', 1, { sha: 'a08f496' }), git('commit', 2, { sha: 'b7a4959' }), git('commit', 3, { sha: 'c1d2e3f', pushed: true })])
+  assert.deepEqual(titles(three), ['Committed 3 and pushed'])
+  assert.equal(three.nodes[0].solo.pushed, true)
+  assert.deepEqual(titles(S.applyItems(blank(), [git('merge', 1, { pushed: true })])), ['Merged and pushed'])
+  // a push that failed pushed nothing
+  assert.deepEqual(titles(S.applyItems(blank(), [git('commit', 1, { failed: true, pushed: true })])), ['Commit failed'])
+  assert.deepEqual(validateFlow(three), [])
+})
+
+test('git commit and push in one command reaches the step through classify', () => {
+  const e = { kind: 'tool', tool: 'Bash', t: at(3402), doneAt: at(3402), command: 'git commit -m x && git push', result: '[fix/flin-1 a08f496] Fix the check\n', isError: false }
+  const out = pass([session([ev.user(3400, 'Fix FLIN-1'), e])])
+  assert.deepEqual(titles(out[0]), ['You asked: Fix FLIN-1', 'Committed and pushed'])
+  assert.deepEqual(validateFlow(out[0]), [])
+})
+
+test('a session whose only action is a failed commit makes no flow; a failed test run still does', () => {
+  const refused = { kind: 'tool', tool: 'Bash', t: at(3402), doneAt: at(3402), command: 'git commit -m x', result: 'error: the hook refused it', isError: true }
+  assert.deepEqual(pass([session([ev.user(3400, 'Fix FLIN-1'), refused])]), [])
+  const red = { ...ev.run(3402, 'ℹ pass 11\nℹ fail 1'), isError: true }
+  const out = pass([session([ev.user(3400, 'Fix FLIN-1'), red])])
+  assert.deepEqual(titles(out[0]), ['You asked: Fix FLIN-1', 'Ran tests: failed'])
+  assert.deepEqual(validateFlow(out[0]), [])
 })
