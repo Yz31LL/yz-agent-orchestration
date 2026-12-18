@@ -911,6 +911,8 @@ git commit -m "Turn a solo session events into steps, notes and a story"
 
 **Amended 2026-12-18, before this task was built.** The first version of this task read every event in the feed, a tool call still running included. A test read while it ran was filed as `Ran tests` with no verdict, and `readTo` moved past it for good, though the spec says a test step reads `Ran tests: passed` or `failed`. So this task now adds one constant, `SOLO.pendingMs`, and one rule, `holdAt`: a pass reads nothing at or after the time of the first tool call that has no result yet. The test helpers below give every finished tool call a `doneAt`, the way the transcript feed does (`transcripts.mjs` sets `doneAt` when the result arrives).
 
+**Amended again 2026-12-18, while this task was built.** The first version checked an event against the read point of the flow it is keyed to. `keyEvents` can file an earlier event under another task once a later event names one, so events already written into an untitled flow were read again into a ticket flow. The check is now the session's read point on any flow: an event is read once. One test's data changed for the same reason (the ticket in between is named by a command, not by the request), and one test was added.
+
 **Interfaces:**
 - Changes, in `solo-flow.mjs`: `SOLO` gains `pendingMs: 900_000` (15 minutes).
 - Consumes: `classify`, `keyEvents`, `resolveBackgroundTests` from `flow-keys.mjs` (Task 3); everything from Tasks 4 and 5.
@@ -1011,8 +1013,23 @@ test('work that names no ticket is a flow of its own, titled with the request, a
 })
 
 test('untitled work after a ticket in between is a new flow, not the old one', () => {
-  const events = [ev.user(3400, 'tidy the notes'), ev.edit(3401, 'n.md'), ev.user(3410, 'Fix FLIN-1'), ev.edit(3412, 'a.js'), ev.user(3420, 'now the changelog'), ev.edit(3422, 'c.md')]
+  // the ticket is named by a command after a request that names nothing: keyEvents carries a ticket BACK over
+  // earlier untitled work when the request itself names it (a known gap, see the spec)
+  const events = [ev.user(3400, 'tidy the notes'), ev.edit(3401, 'n.md'), ev.user(3410, 'next, the ticket'), ev.bash(3411, 'git log FLIN-1'), ev.edit(3412, 'a.js'), ev.user(3420, 'now the changelog'), ev.edit(3422, 'c.md')]
   assert.equal(pass([session(events)]).filter(f => f.id.startsWith('solo-ask-')).length, 2)
+})
+
+test('an event is read once: when a later request files earlier untitled work under a ticket, its steps are not written again', () => {
+  const tidy = [ev.user(3400, 'tidy the notes'), ev.edit(3401, 'n.md')]
+  const first = pass([session(tidy)])
+  assert.equal(first.length, 1)
+  assert.ok(first[0].id.startsWith('solo-ask-'))
+  const second = pass([session([...tidy, ev.user(3410, 'Fix FLIN-1'), ev.edit(3412, 'a.js')])], first)
+  const flin = byId(second, 'solo-flin-1')
+  assert.deepEqual(flin.nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file'])
+  assert.deepEqual(flin.nodes[1].solo.files, ['a.js'])
+  const ask = byId(second, first[0].id) || first[0]
+  assert.deepEqual(ask.nodes.map(n => n.title), ['You asked: tidy the notes', 'Edited 1 file'])
 })
 
 test('a flow is done 30 minutes after its last step when no session is working on it, not before', () => {
@@ -1207,8 +1224,9 @@ function advanceSession(session, flows, { trashed, now, ctx }) {
     }
     current = id
     if (ms(e.t) >= hold) return // waits for a result (holdAt); the session is still ON this flow
-    const done = flows.get(id)?.solo.sessions[session.sessionId]?.readTo
-    if (done && ms(e.t) <= ms(done)) return
+    // Read ONCE. keyEvents can file an earlier event under another task once a later event names one, so the check
+    // is the session's read point on ANY flow, not this flow's: a step must never be written into two flows.
+    if (ms(e.t) <= readTo) return
     if (!flows.has(id) && ms(e.t) < now - SOLO.firstStartMs) return
     const it = classify(e, { briefFrom: 'You' }, { ...CLASSIFY_CTX, ...ctx })
     if (!it) return

@@ -188,7 +188,9 @@ kind of action is one step. Each becomes a node in the flow file:
 The dashboard keeps only the newest 500 events of each transcript in memory (`FEED_MAX_EVENTS`). So the watcher
 never rebuilds a flow from scratch:
 
-1. For each solo session, take the events newer than that session's `readTo` on each flow.
+1. For each solo session, take the events newer than the newest time that session was read to, on any flow.
+   An event is read once: the keying can file an earlier event under another task when a later event names
+   one, and a step must never be written into two flows.
 2. Turn them into steps.
 3. If the first new step is the same kind as the flow's last stored step and that step was `doing`, extend it
    (for example `Edited 6 files` becomes `Edited 9 files`). Otherwise append.
@@ -201,6 +203,14 @@ comes cannot stall a walkthrough. A test started in the background, whose result
 later, is not covered by this: its step can read `Ran tests` with no verdict.
 
 Stored steps stay after the session closes and its transcript is gone.
+
+Two limits follow from reading once, as the work happens:
+
+- Work that starts with a request naming nothing, and only later names its ticket, is in two flows: the
+  untitled one it began in, and the ticket's from then on. Joining them is not in this build.
+- When one pass sees untitled work and then a request that names a ticket (the first pass after the dashboard
+  starts, which reads back up to 24 hours), the shared keying files that untitled work under the ticket. The
+  fix is in the keying the Flow view shares, so it is not in this build either.
 
 ### Size
 
