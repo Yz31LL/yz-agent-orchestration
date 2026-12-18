@@ -16,6 +16,7 @@
 // A step holds a title, times, file paths and the agent's own one-line update: never command output.
 
 import { OUTCOME } from './flow-nodes.mjs'
+import { classify, keyEvents, resolveBackgroundTests } from './flow-keys.mjs'
 import { clip } from './flow-story.mjs'
 import { testOutcome } from './report.mjs'
 
@@ -23,6 +24,7 @@ export const SOLO = Object.freeze({
   maxSteps: 40, // steps a flow keeps; older ones are folded into `Earlier: N steps`
   idleMs: 30 * 60_000, // with no session working on it this long, a flow is done
   firstStartMs: 24 * 3_600_000, // a NEW flow only comes from events this recent: history is not backfilled
+  pendingMs: 15 * 60_000, // a tool call with no result yet is waited on this long, then read as it stands (holdAt)
   storyLines: 8, // flow-story.mjs STORY_MAX.lines
   title: 70, // a flow title made from the user's request
   note: 160, // one note on a step
@@ -170,4 +172,131 @@ export function storyOf(flow) {
     .filter(n => n.why)
     .slice(-SOLO.storyLines)
     .map((n, i) => ({ id: `s${i + 1}`, who: flow.agent, did: clip(n.why, STORY_DID), at: n.solo?.t2 || flow.solo.lastAt }))
+}
+
+// ═══ One pass ═══
+
+// A task gets a flow only once the session DID something on it: a question, or a look around, is not a walkthrough.
+const WORK = new Set(['edit', 'test', 'commit', 'merge', 'push'])
+const ms = iso => Date.parse(iso)
+// classify (flow-keys.mjs) asks these of its context for messages between agents; a solo session's are not steps.
+const CLASSIFY_CTX = { nameOf: (key, fallback) => fallback || key || '', coordinator: '', subById: new Map() }
+
+/** The newest time this session was read to, on any flow, and that flow. */
+function lastRead(flows, sessionId) {
+  let best = null
+  for (const f of flows.values()) {
+    const at = f.solo.sessions[sessionId]?.readTo
+    if (at && (!best || ms(at) > ms(best.at))) best = { at, flow: f }
+  }
+  return best
+}
+
+function newFlow(id, key, session, items, ctx, at) {
+  const brief = items.find(it => it.type === 'brief')
+  const asked = clip(oneLine(firstLine(brief?.text)), SOLO.title)
+  const title = key === 'none' ? asked || 'Untitled work' : oneLine(ctx.titleOf(key)) || (key.startsWith('wt:') ? key.slice(3) : key)
+  return {
+    id, title, agent: agentOf(session), tickets: ticketsOf(key), status: 'open', why: '', createdAt: at, updatedAt: at, nodes: [],
+    solo: { task: key, sessions: {}, lastAt: at, folded: 0, seq: 0, live: 'idle' },
+  }
+}
+
+/**
+ * The time this session's reading waits at on this pass, or Infinity. A tool call is in the feed BEFORE its result
+ * is (transcripts.mjs sets `doneAt` when the result arrives). Read then, a test would be filed with no verdict and
+ * `readTo` would move past it for good. So nothing at or after the time of the first call still running is read:
+ * by TIME, not by position, because what the agent said and the call it made in one message share a time, and
+ * `readTo` is a time too. A result that never comes (a killed session) must not stall the walkthrough, so after
+ * SOLO.pendingMs the call is read as it stands.
+ */
+function holdAt(events, now) {
+  const pending = events.find(e => e.kind === 'tool' && !e.doneAt && now - ms(e.t) < SOLO.pendingMs)
+  return pending ? ms(pending.t) : Infinity
+}
+
+/**
+ * One session's new events, sorted into the flows they belong to. Returns the id of the flow the session is on
+ * now (its newest event's), or null. `flows` is changed in place: steps added, flows created.
+ */
+function advanceSession(session, flows, { trashed, now, ctx }) {
+  const events = session.events.filter(e => e?.t)
+  resolveBackgroundTests(events)
+  const keys = keyEvents(events, ctx)
+  const hold = holdAt(events, now)
+  const read = lastRead(flows, session.sessionId)
+  const readTo = read ? ms(read.at) : -Infinity
+  // untitled work continues the flow this session was last on when that one is untitled too, until a ticket comes between
+  let ask = read?.flow.solo.task === 'none' ? read.flow.id : null
+  const batches = new Map() // flow id -> { key, items }
+  let current = null
+  events.forEach((e, i) => {
+    const key = keys[i]
+    let id
+    if (key === 'none') {
+      if (ms(e.t) <= readTo) {
+        // already folded in, or passed over, on an earlier pass. It was this session's untitled flow if that is
+        // the flow it was last read on; a later event in the feed says otherwise by setting `current` again.
+        current = read.flow.solo.task === 'none' ? read.flow.id : null
+        return
+      }
+      ask ??= flowIdOf('none', session.sessionId, e.t)
+      id = ask
+    } else {
+      if (ms(e.t) > readTo) ask = null
+      id = flowIdOf(key, session.sessionId, e.t)
+    }
+    current = id
+    if (ms(e.t) >= hold) return // waits for a result (holdAt); the session is still ON this flow
+    // Read ONCE. keyEvents can file an earlier event under another task once a later event names one, so the check
+    // is the session's read point on ANY flow, not this flow's: a step must never be written into two flows.
+    if (ms(e.t) <= readTo) return
+    if (!flows.has(id) && ms(e.t) < now - SOLO.firstStartMs) return
+    const it = classify(e, { briefFrom: 'You' }, { ...CLASSIFY_CTX, ...ctx })
+    if (!it) return
+    if (!batches.has(id)) batches.set(id, { key, items: [] })
+    batches.get(id).items.push(it)
+  })
+  for (const [id, { key, items }] of batches) {
+    let flow = flows.get(id)
+    if (!flow) {
+      if (trashed.has(id) || !items.some(it => WORK.has(it.type))) continue
+      flow = newFlow(id, key, session, items, ctx, items[0].t)
+      flows.set(id, flow)
+    }
+    applyItems(flow, items)
+    const at = items[items.length - 1].t
+    flow.solo.sessions[session.sessionId] = { readTo: at }
+    if (ms(at) > ms(flow.solo.lastAt)) flow.solo.lastAt = at
+    flow.status = 'open' // new work reopens a finished flow
+  }
+  return current && flows.has(current) ? current : null
+}
+
+export function advance({ sessions, stored, trashed = new Set(), now, ctx }) {
+  const flows = new Map(stored.map(f => [f.id, structuredClone(f)]))
+  const before = new Map(stored.map(f => [f.id, JSON.stringify(f)]))
+  const on = new Map() // flow id -> what the session on it is doing
+  for (const s of sessions) {
+    try {
+      const id = advanceSession(s, flows, { trashed, now, ctx })
+      if (id && (s.live !== 'idle' || !on.has(id))) on.set(id, s.live)
+    } catch {
+      // one transcript that cannot be read must not stop the others; solo-watch.mjs logs it
+    }
+  }
+  const changed = []
+  for (const flow of flows.values()) {
+    const live = on.get(flow.id) || 'idle'
+    flow.solo.live = live
+    const quiet = now - ms(flow.solo.lastAt) >= SOLO.idleMs
+    if (ctx.landed(flow.solo.task) || (live === 'idle' && quiet)) flow.status = 'done'
+    if (flow.status === 'done') closeSteps(flow)
+    else if (!on.has(flow.id)) closeSteps(flow) // nobody is on it now: nothing is in progress, though it is not done yet
+    fold(flow)
+    const story = storyOf(flow)
+    if (story.length) flow.output = { ...(flow.output || {}), story }
+    if (before.get(flow.id) !== JSON.stringify(flow)) changed.push(flow)
+  }
+  return changed
 }

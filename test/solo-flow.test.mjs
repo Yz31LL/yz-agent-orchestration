@@ -151,3 +151,190 @@ test('the story is the newest eight notes, each within the story limit', () => {
   f.output = { story }
   assert.deepEqual(validateFlow(f), [])
 })
+
+const NOW = T0 + 3600_000
+const ctx = (extra = {}) => ({ idsOfTree: () => [], keyOfId: id => id, titleOf: () => '', landed: () => false, ...extra })
+const ev = {
+  user: (sec, text) => ({ kind: 'user', t: at(sec), text }),
+  say: (sec, text) => ({ kind: 'text', t: at(sec), text }),
+  // a tool call that has its result carries `doneAt`, as in the transcript feed (transcripts.mjs)
+  edit: (sec, file) => ({ kind: 'tool', tool: 'Edit', t: at(sec), doneAt: at(sec), file, edits: [{}] }),
+  read: (sec, file) => ({ kind: 'tool', tool: 'Read', t: at(sec), doneAt: at(sec), file }),
+  bash: (sec, command) => ({ kind: 'tool', tool: 'Bash', t: at(sec), doneAt: at(sec), command, result: '' }),
+  // a test run; with no `result` it is still running: the feed holds a call before its result arrives
+  run: (sec, result) => ({ kind: 'tool', tool: 'Bash', t: at(sec), command: 'node --test', testing: true, ...(result == null ? {} : { result, isError: false, doneAt: at(sec + 5) }) }),
+}
+const PASSED = '\u2139 pass 12\n\u2139 fail 0'
+const session = (events, extra = {}) => ({ sessionId: 'd75abf38-b193', name: undefined, events, live: 'working', ...extra })
+const pass = (sessions, stored = [], extra = {}) => S.advance({ sessions, stored, trashed: new Set(), now: NOW, ctx: ctx(), ...extra })
+const byId = (flows, id) => flows.find(f => f.id === id)
+
+test('a ticket a solo session works on becomes one valid flow, with its steps and how far it was read', () => {
+  const out = pass([session([ev.user(3400, 'Fix FLIN-1'), ev.read(3401, 'a.js'), ev.edit(3402, 'a.js'), ev.say(3403, 'Fixed the check.')])])
+  assert.equal(out.length, 1)
+  const f = out[0]
+  assert.equal(f.id, 'solo-flin-1')
+  assert.deepEqual(f.tickets, ['FLIN-1'])
+  assert.equal(f.agent, 'Solo')
+  assert.equal(f.status, 'open')
+  assert.deepEqual(f.nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Explored', 'Edited 1 file'])
+  assert.equal(f.nodes[2].status, 'doing')
+  assert.equal(f.solo.sessions['d75abf38-b193'].readTo, at(3403))
+  assert.equal(f.solo.lastAt, at(3403))
+  assert.equal(f.solo.live, 'working')
+  assert.equal(f.output.story[0].did, 'Fixed the check.')
+  assert.deepEqual(validateFlow(f), [])
+})
+
+test('the title is the ticket title when a source knows it, else the ticket id', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')]
+  assert.equal(pass([session(events)])[0].title, 'FLIN-1')
+  assert.equal(pass([session(events)], [], { ctx: ctx({ titleOf: () => 'Retire the secrets' }) })[0].title, 'Retire the secrets')
+})
+
+test('looking without doing makes no flow: a task needs an edit, a test, a commit, a merge or a push', () => {
+  assert.deepEqual(pass([session([ev.user(3400, 'What is FLIN-1 about?'), ev.read(3401, 'a.js')])]), [])
+})
+
+test('a second pass adds only what is new, and returns nothing when nothing changed', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')]
+  const first = pass([session(events)])
+  assert.deepEqual(pass([session(events)], first), [])
+  const second = pass([session([...events, ev.edit(3410, 'b.js')])], first)
+  assert.deepEqual(second[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 2 files'])
+})
+
+test('the same ticket in a new session continues the same flow', () => {
+  const first = pass([session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')])])
+  const second = pass([session([ev.user(3500, 'More on FLIN-1'), ev.edit(3502, 'c.js')], { sessionId: 'eeeeeeee-2222' })], first)
+  assert.equal(second.length, 1)
+  assert.equal(second[0].id, 'solo-flin-1')
+  assert.deepEqual(Object.keys(second[0].solo.sessions).sort(), ['d75abf38-b193', 'eeeeeeee-2222'])
+  assert.deepEqual(second[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'You asked: More on FLIN-1', 'Edited 1 file'])
+})
+
+test('work that names no ticket is a flow of its own, titled with the request, and follow-up requests continue it', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js'), ev.user(3410, 'now update the dashboard UI'), ev.edit(3412, 'dash/x.js')]
+  const first = pass([session(events)])
+  const ask = first.find(f => f.id.startsWith('solo-ask-'))
+  assert.equal(ask.id, 'solo-ask-d75abf38-' + at(3410).replace(/\D/g, '').slice(0, 14))
+  assert.equal(ask.title, 'now update the dashboard UI')
+  assert.deepEqual(ask.tickets, [])
+  const second = pass([session([...events, ev.user(3420, 'yes build it'), ev.edit(3422, 'dash/y.js')])], first)
+  assert.equal(second.length, 1)
+  assert.equal(second[0].id, ask.id)
+  assert.deepEqual(second[0].nodes.map(n => n.title), ['You asked: now update the dashboard UI', 'Edited 1 file', 'You asked: yes build it', 'Edited 1 file'])
+})
+
+test('untitled work after a ticket in between is a new flow, not the old one', () => {
+  const events = [ev.user(3400, 'tidy the notes'), ev.edit(3401, 'n.md'), ev.user(3410, 'next, the ticket'), ev.bash(3411, 'git log FLIN-1'), ev.edit(3412, 'a.js'), ev.user(3420, 'now the changelog'), ev.edit(3422, 'c.md')]
+  assert.equal(pass([session(events)]).filter(f => f.id.startsWith('solo-ask-')).length, 2)
+})
+
+test('an event is read once: when a later request files earlier untitled work under a ticket, its steps are not written again', () => {
+  const tidy = [ev.user(3400, 'tidy the notes'), ev.edit(3401, 'n.md')]
+  const first = pass([session(tidy)])
+  assert.equal(first.length, 1)
+  assert.ok(first[0].id.startsWith('solo-ask-'))
+  const second = pass([session([...tidy, ev.user(3410, 'Fix FLIN-1'), ev.edit(3412, 'a.js')])], first)
+  const flin = byId(second, 'solo-flin-1')
+  assert.deepEqual(flin.nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file'])
+  assert.deepEqual(flin.nodes[1].solo.files, ['a.js'])
+  const ask = byId(second, first[0].id) || first[0]
+  assert.deepEqual(ask.nodes.map(n => n.title), ['You asked: tidy the notes', 'Edited 1 file'])
+})
+
+test('a flow is done 30 minutes after its last step when no session is working on it, not before', () => {
+  const first = pass([session([ev.user(0, 'Fix FLIN-1'), ev.edit(10, 'a.js')])], [], { now: T0 + 20_000 })
+  const idle = [session([ev.user(0, 'Fix FLIN-1'), ev.edit(10, 'a.js')], { live: 'idle' })]
+  const early = S.advance({ sessions: idle, stored: first, trashed: new Set(), now: T0 + 10_000 + S.SOLO.idleMs - 1000, ctx: ctx() })
+  assert.equal((byId(early, 'solo-flin-1') || first[0]).status, 'open')
+  const late = S.advance({ sessions: idle, stored: first, trashed: new Set(), now: T0 + 10_000 + S.SOLO.idleMs, ctx: ctx() })
+  assert.equal(late[0].status, 'done')
+  assert.ok(late[0].nodes.every(n => n.status !== 'doing'))
+  assert.equal(late[0].solo.live, 'idle')
+})
+
+test('a session still working on the task keeps it open however long it takes', () => {
+  const first = pass([session([ev.user(0, 'Fix FLIN-1'), ev.edit(10, 'a.js')])], [], { now: T0 + 20_000 })
+  const out = S.advance({ sessions: [session([ev.user(0, 'Fix FLIN-1'), ev.edit(10, 'a.js')], { live: 'quiet' })], stored: first, trashed: new Set(), now: T0 + 5 * 3600_000, ctx: ctx() })
+  assert.equal((byId(out, 'solo-flin-1') || first[0]).status, 'open')
+})
+
+test('a flow whose session has closed is done after the 30 minutes too', () => {
+  const first = pass([session([ev.user(0, 'Fix FLIN-1'), ev.edit(10, 'a.js')])], [], { now: T0 + 20_000 })
+  assert.equal(S.advance({ sessions: [], stored: first, trashed: new Set(), now: T0 + 10_000 + S.SOLO.idleMs, ctx: ctx() })[0].status, 'done')
+})
+
+test('a flow whose branch landed is done at once', () => {
+  const out = pass([session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')])], [], { ctx: ctx({ landed: key => key === 'FLIN-1' }) })
+  assert.equal(out[0].status, 'done')
+})
+
+test('new work on a finished flow reopens it', () => {
+  const first = pass([session([ev.user(0, 'Fix FLIN-1'), ev.edit(10, 'a.js')])], [], { now: T0 + 20_000 })
+  const done = S.advance({ sessions: [], stored: first, trashed: new Set(), now: T0 + 2 * 3600_000, ctx: ctx() })
+  const again = S.advance({ sessions: [session([ev.user(7300, 'FLIN-1 again'), ev.edit(7302, 'b.js')])], stored: done, trashed: new Set(), now: T0 + 7400_000, ctx: ctx() })
+  assert.equal(again[0].status, 'open')
+  assert.equal(again[0].nodes[again[0].nodes.length - 1].status, 'doing')
+})
+
+test('a flow the user deleted is not made again', () => {
+  assert.deepEqual(pass([session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')])], [], { trashed: new Set(['solo-flin-1']) }), [])
+})
+
+test('a flow the user archived stays archived while steps are added', () => {
+  const first = pass([session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')])])
+  first[0].archivedAt = at(3405)
+  const second = pass([session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js'), ev.edit(3410, 'b.js')])], first)
+  assert.equal(second[0].archivedAt, at(3405))
+  assert.equal(second[0].nodes.length, 2)
+})
+
+test('events older than 24 hours start no flow', () => {
+  const old = [ev.user(-90_000, 'Fix FLIN-1'), ev.edit(-89_990, 'a.js')]
+  assert.deepEqual(pass([session(old)]), [])
+})
+
+test('a call still running is not read past, so a test step waits for its verdict', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')]
+  const first = pass([session([...events, ev.run(3410)])])
+  assert.deepEqual(first[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file'])
+  assert.equal(first[0].solo.sessions['d75abf38-b193'].readTo, at(3402))
+  assert.equal(first[0].solo.live, 'working')
+  assert.deepEqual(pass([session([...events, ev.run(3410)])], first), [])
+  const second = pass([session([...events, ev.run(3410, PASSED)])], first)
+  assert.deepEqual(second[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'Ran tests: passed'])
+  assert.equal(second[0].solo.sessions['d75abf38-b193'].readTo, at(3410))
+})
+
+test('what was said in the same moment as the running call waits with it, and is not lost', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js'), ev.say(3410, 'Running the tests.')]
+  const first = pass([session([...events, ev.run(3410)])])
+  assert.equal(first[0].solo.sessions['d75abf38-b193'].readTo, at(3402))
+  assert.equal(first[0].nodes[1].why, undefined)
+  const second = pass([session([...events, ev.run(3410, PASSED)])], first)
+  assert.equal(second[0].nodes[1].why, 'Running the tests.')
+  assert.equal(second[0].nodes[2].title, 'Ran tests: passed')
+})
+
+test('a call with no result after 15 minutes is read as it stands, so a lost result cannot stall the walkthrough', () => {
+  assert.equal(S.SOLO.pendingMs, 15 * 60_000)
+  const out = pass([session([ev.user(2000, 'Fix FLIN-1'), ev.edit(2002, 'a.js'), ev.run(2010), ev.edit(2020, 'b.js')])])
+  assert.deepEqual(out[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'Ran tests', 'Edited 1 file'])
+  assert.equal(out[0].solo.sessions['d75abf38-b193'].readTo, at(2020))
+})
+
+test('a call is waited on until the 15 minutes are up, not a moment less', () => {
+  const events = [ev.user(0, 'Fix FLIN-1'), ev.edit(2, 'a.js'), ev.run(10)]
+  const just = S.advance({ sessions: [session(events)], stored: [], trashed: new Set(), now: T0 + 10_000 + S.SOLO.pendingMs - 1, ctx: ctx() })
+  assert.deepEqual(just[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file'])
+  const over = S.advance({ sessions: [session(events)], stored: [], trashed: new Set(), now: T0 + 10_000 + S.SOLO.pendingMs, ctx: ctx() })
+  assert.deepEqual(over[0].nodes.map(n => n.title), ['You asked: Fix FLIN-1', 'Edited 1 file', 'Ran tests'])
+})
+
+test('one session that fails does not stop the others', () => {
+  const bad = { sessionId: 'bad-bad-bad', name: undefined, live: 'working', get events() { throw new Error('boom') } }
+  const out = pass([bad, session([ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js')])])
+  assert.equal(out.length, 1)
+})
