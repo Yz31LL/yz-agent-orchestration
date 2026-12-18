@@ -86,3 +86,31 @@ test('GUARD: only the allow list asks listFlows for solo flows', () => {
   const offenders = files.filter(f => asks.test(fs.readFileSync(path.join(ROOT, f), 'utf8')) && !ALLOWED.has(f))
   assert.deepEqual(offenders, [])
 })
+
+const { runFlow, SOLO_FLOW } = await import('../tools/flow-cli.mjs')
+
+test('every flow command that names a solo flow is refused in one line, and the file is untouched', () => {
+  F.writeFlow(flow('solo-three', { solo: soloField() }))
+  const before = fs.readFileSync(path.join(F.FLOWS_DIR, 'solo-three.json'), 'utf8')
+  for (const argv of [['step', 'solo-three', 'Do a thing'], ['say', 'solo-three', 'Did a thing'], ['status', 'solo-three', 'done'], ['show', 'solo-three']]) {
+    const res = runFlow(argv, { by: 'Agent 3', cwd: os.tmpdir() })
+    assert.equal(res.code, 1, argv.join(' '))
+    assert.equal(res.out, SOLO_FLOW('solo-three'), argv.join(' '))
+  }
+  assert.equal(fs.readFileSync(path.join(F.FLOWS_DIR, 'solo-three.json'), 'utf8'), before)
+})
+
+test('flow write cannot replace a solo flow either', () => {
+  const file = path.join(os.tmpdir(), `solo-write-${process.pid}.json`)
+  fs.writeFileSync(file, JSON.stringify(flow('solo-three', { title: 'Taken over' })))
+  const res = runFlow(['write', file], { by: 'Agent 3', cwd: os.tmpdir() })
+  fs.rmSync(file, { force: true })
+  assert.equal(res.code, 1)
+  assert.equal(res.out, SOLO_FLOW('solo-three'))
+  assert.equal(F.readFlow('solo-three').title, 'A task')
+})
+
+test('a command on an orchestrated flow is not refused as solo', () => {
+  F.writeFlow(flow('orchestrated-three'))
+  assert.notEqual(runFlow(['show', 'orchestrated-three'], { by: 'Agent 3', cwd: os.tmpdir() }).out, SOLO_FLOW('orchestrated-three'))
+})
