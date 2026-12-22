@@ -68,7 +68,7 @@
   async function load() {
     const mine = ++gen
     try {
-      const r = await fetch('/api/flows')
+      const r = await fetch('/api/flows?solo=any') // solo walkthroughs too (flow-solo.js): the board's switch picks which show
       let j = await r.json()
       if (!r.ok) throw new Error(j.error || r.status)
       if (mine !== gen || !mounted()) return
@@ -159,20 +159,24 @@
   function renderBoard() {
     // by route, not status: a flow still on its way is a card by its agent, even when done (QA passed, Push
     // waiting); Done holds only what reached the Output (FlowBoard.groups, never an archived one)
-    const { live, done, dropped } = window.FlowBoard.groups(data.flows)
+    const which = window.FlowSolo.filter.get() // All, Orchestrated or Solo
+    const { live, done, dropped } = window.FlowBoard.groups(window.FlowSolo.pick(data.flows, which))
     done.sort(byNewest)
     dropped.sort(byNewest)
-    const groups = agentOrder(new Set(live.map(f => f.agent))).map(a => {
-      const list = live.filter(f => f.agent === a).sort(byNewest)
+    const own = live.filter(f => !f.solo) // the agents' columns; solo flows get ONE column after them, whatever their session is called
+    const groups = agentOrder(new Set(own.map(f => f.agent))).map(a => {
+      const list = own.filter(f => f.agent === a).sort(byNewest)
       return `<div class="fl-group"><h3 class="fl-group-h">${esc(a)} <span class="faint">· ${list.length}</span></h3><div class="fl-cards">${list.map(card).join('')}</div></div>`
     })
+    groups.push(window.FlowSolo.column(live.filter(f => f.solo).sort(byNewest), { asking: cardAsking }))
+    const tile = f => (f.solo ? window.FlowSolo.small(f, { asking: cardAsking }) : small(f))
     const bad = data.invalid || []
     // The page head says `Flows · N` (flows-page.js), so the board has no title of its own.
     board.innerHTML = `<section class="fl-board">
-        ${dropped.length ? `<div class="section-head fl-board-head"><button type="button" class="link fl-dropped-t" data-dropped aria-pressed="${showDropped}" title="Show the dropped flows">Show dropped</button></div>` : ''}
+        <div class="section-head fl-board-head">${window.FlowSolo.switchHtml(which)}${dropped.length ? `<button type="button" class="link fl-dropped-t" data-dropped aria-pressed="${showDropped}" title="Show the dropped flows">Show dropped</button>` : ''}</div>
         ${groups.join('') || '<p class="small faint fl-none">No open flows. <button type="button" class="help" aria-label="How flows start">?</button></p>'}
-        ${done.length ? `<div class="fl-group"><h3 class="fl-group-h">Done <span class="faint">· ${done.length}</span></h3><div class="fl-smalls">${done.map(small).join('')}</div></div>` : ''}
-        ${showDropped && dropped.length ? `<div class="fl-group"><h3 class="fl-group-h">Dropped <span class="faint">· ${dropped.length}</span></h3><div class="fl-smalls">${dropped.map(small).join('')}</div></div>` : ''}
+        ${done.length ? `<div class="fl-group"><h3 class="fl-group-h">Done <span class="faint">· ${done.length}</span></h3><div class="fl-smalls">${done.map(tile).join('')}</div></div>` : ''}
+        ${showDropped && dropped.length ? `<div class="fl-group"><h3 class="fl-group-h">Dropped <span class="faint">· ${dropped.length}</span></h3><div class="fl-smalls">${dropped.map(tile).join('')}</div></div>` : ''}
         ${bad.length ? `<p class="small warn">Could not read ${bad.map(b => `${esc(b.id)} (${esc((b.problems || []).join('; '))})`).join(', ')}</p>` : ''}
         ${window.FlowTrash.linksHtml(data.counts)}
       </section>`
@@ -402,6 +406,8 @@
     const t = e.target.closest('[data-ticket]')
     if (t) { e.stopPropagation(); return window.FactoryView?.gotoTicket(t.dataset.ticket) }
     if (e.target.closest('[data-dropped]')) { showDropped = !showDropped; return renderBoard() }
+    const pressed = e.target.closest('[data-filter]') // the board's switch: remembered, the head count follows (flows-page.js)
+    if (pressed) { window.FlowSolo.filter.set(pressed.dataset.filter); renderBoard(); for (const fn of loaded) fn(data); return void board.querySelector(`[data-filter="${pressed.dataset.filter}"]`)?.focus() }
     if (e.target.closest('[data-close]')) return close()
     const act = e.target.closest('[data-card-archive], [data-card-delete], [data-card-cancel]') // a card's own Archive and Delete
     if (act) return void cardAction(act)
