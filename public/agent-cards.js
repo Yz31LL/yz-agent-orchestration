@@ -43,6 +43,9 @@
     return a.state === 'idle' ? `Last: ${t.tool}${what ? `, ${what}` : ''} · ${window.Shell.ago(t.t)}` : `${t.tool}: ${what}`
   }
 
+  /** A solo session's way into its walkthrough (the server's `walkthrough`, solo-watch.mjs): a link to that flow, or ''. */
+  const walkLink = a => (a.walkthrough ? `<a class="link ac-walk" href="#/flows?flow=${encodeURIComponent(a.walkthrough)}" title="The walkthrough of the task this session is on">Walkthrough</a>` : '')
+
   /**
    * Pure: one agent's card as HTML. `compact` keeps the name, the state, one
    * last-action line and up to four ticket chips (+N for the rest); full adds
@@ -92,7 +95,7 @@
       ${talk ? `<div class="ac-talk">${esc(talk)}</div>` : ''}
       ${tickets || branch ? `<div class="ac-foot">${tickets}${branch}</div>` : ''}
       ${subs}
-      <div class="ac-links"><button type="button" class="link ac-report" data-report="${esc(a.sessionId)}" data-label="${esc(a.label)}" title="What it did, from its transcript">Progress report</button></div>
+      <div class="ac-links"><button type="button" class="link ac-report" data-report="${esc(a.sessionId)}" data-label="${esc(a.label)}" title="What it did, from its transcript">Progress report</button>${walkLink(a)}</div>
     </div>`
   }
 
@@ -112,6 +115,16 @@
 
   // ─── compact: a plain grid ─────────────────────────────────────────────────
 
+  /**
+   * One compact tile. A solo session's Walkthrough link goes UNDER the tile, in a cell that holds both: the tile is
+   * one button (a click anywhere on it opens the live view), and a link inside a button is not reachable.
+   */
+  function tile(a) {
+    const { esc } = window.UI
+    const t = `<div class="ac-tile" role="button" tabindex="0" data-session="${esc(a.sessionId)}" aria-label="${esc(a.label)}. Open to watch it work.">${card(a, { compact: true })}</div>`
+    return a.walkthrough ? `<div class="ac-cell">${t}${walkLink(a)}</div>` : t
+  }
+
   function renderCompact(box, data) {
     const g = groups(data.agents)
     const list = [...(g.coordinator ? [g.coordinator] : []), ...g.workers, ...g.others]
@@ -128,12 +141,7 @@
       })
     }
     box._agents = new Map(list.map(a => [a.sessionId, a]))
-    const { esc } = window.UI
-    const html = list.length
-      ? list
-          .map(a => `<div class="ac-tile" role="button" tabindex="0" data-session="${esc(a.sessionId)}" aria-label="${esc(a.label)}. Open to watch it work.">${card(a, { compact: true })}</div>`)
-          .join('')
-      : '<div class="empty">No agents running.</div>'
+    const html = list.length ? list.map(tile).join('') : '<div class="empty">No agents running.</div>'
     if (box._html !== html) {
       box.innerHTML = html
       box._html = html
@@ -196,6 +204,8 @@
     groups,
     missingRoot,
     card,
+    walkLink,
+    tile,
     chatCard,
     renderChat,
     /** Draws `data.agents` into `root` (an element or its id) as Home's compact grid. */

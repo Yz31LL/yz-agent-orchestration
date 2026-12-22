@@ -188,3 +188,26 @@ test('a session that asked you something says Asked you; one not waiting has no 
   const quiet = card(agent({ waitingOnYou: null }), { compact: true })
   assert.doesNotMatch(quiet, /ac-needs|is-waiting/)
 })
+
+test('a session with a walkthrough links to it: on the full card, and under the compact tile, never inside it', () => {
+  const a = agent({ coding: false, walkthrough: 'solo-flin-289' })
+  assert.match(card(a), /<a class="link ac-walk" href="#\/flows\?flow=solo-flin-289"[^>]*>Walkthrough<\/a>/)
+  const t = ctx.window.AgentCards.tile(a)
+  assert.match(t, /^<div class="ac-cell"><div class="ac-tile" role="button"/)
+  assert.match(t, /<\/div><a class="link ac-walk" href="#\/flows\?flow=solo-flin-289"[^>]*>Walkthrough<\/a><\/div>$/)
+  assert.equal(card(a, { compact: true }).includes('ac-walk'), false) // the tile is one button: no link inside it
+})
+
+test('a session with no walkthrough has no link, and its tile is what it was', () => {
+  const a = agent({ walkthrough: null })
+  assert.equal(card(a).includes('ac-walk'), false)
+  const t = ctx.window.AgentCards.tile(a)
+  assert.match(t, /^<div class="ac-tile" role="button" tabindex="0" data-session="s-1" aria-label="Agent 1\. Open to watch it work\.">/)
+  assert.equal(t.includes('ac-walk'), false)
+  assert.equal(t.includes('ac-cell'), false)
+})
+
+test('the walkthrough id is encoded into the link', () => {
+  assert.match(ctx.window.AgentCards.walkLink({ walkthrough: 'solo a&b' }), /href="#\/flows\?flow=solo%20a%26b"/)
+  assert.equal(ctx.window.AgentCards.walkLink({}), '')
+})
