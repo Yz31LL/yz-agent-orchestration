@@ -444,3 +444,34 @@ test('a session whose only action is a failed commit makes no flow; a failed tes
   assert.deepEqual(titles(out[0]), ['You asked: Fix FLIN-1', 'Ran tests: failed'])
   assert.deepEqual(validateFlow(out[0]), [])
 })
+
+test('a read point kept for a session whose flow is gone is not read past again', () => {
+  const events = [ev.user(3400, 'Fix FLIN-1'), ev.edit(3402, 'a.js'), ev.say(3403, 'Fixed the check.')]
+  // the flow these made was deleted for good: nothing is stored, but the watcher kept how far the session was read
+  const kept = new Map([['d75abf38-b193', at(3403)]])
+  assert.deepEqual(pass([session(events)], [], { readPoints: kept }), [])
+  const out = pass([session([...events, ev.edit(3410, 'b.js')])], [], { readPoints: kept })
+  assert.equal(out.length, 1)
+  assert.deepEqual(out[0].nodes.map(n => n.title), ['Edited 1 file'])
+})
+
+test('untitled work read before a kept read point does not stop the session: later work still gets its flow', () => {
+  const events = [ev.user(3400, 'tidy up'), ev.edit(3402, 'a.js'), ev.user(3410, 'and the other file'), ev.edit(3412, 'b.js')]
+  const out = pass([session(events)], [], { readPoints: new Map([['d75abf38-b193', at(3402)]]) })
+  assert.equal(out.length, 1)
+  assert.match(out[0].id, /^solo-ask-d75abf38-/)
+  assert.deepEqual(out[0].nodes.map(n => n.title), ['You asked: and the other file', 'Edited 1 file'])
+})
+
+test('untitled work after a deleted flow starts a new walkthrough, not the older untitled one', () => {
+  const first = pass([session([ev.user(3290, 'tidy up'), ev.edit(3300, 'a.js')])])
+  assert.equal(first.length, 1)
+  // a later flow of this session (read to 3350) was deleted: the stored untitled flow is no longer the one it was last on
+  const events = [ev.user(3290, 'tidy up'), ev.edit(3300, 'a.js'), ev.user(3400, 'one more thing'), ev.edit(3402, 'b.js')]
+  const out = pass([session(events)], first, { readPoints: new Map([['d75abf38-b193', at(3350)]]) })
+  const fresh = out.find(f => f.id !== first[0].id)
+  assert.ok(fresh, 'a new flow')
+  assert.match(fresh.id, /^solo-ask-d75abf38-/)
+  assert.deepEqual(fresh.nodes.map(n => n.title), ['You asked: one more thing', 'Edited 1 file'])
+  assert.equal((byId(out, first[0].id) || first[0]).nodes.length, first[0].nodes.length)
+})

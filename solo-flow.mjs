@@ -10,7 +10,7 @@
 //                                    walkthrough is never rebuilt, only extended
 //   fold(flow)                       keep the newest SOLO.maxSteps steps
 //   storyOf(flow)                    the newest notes as the flow's story
-//   advance({ sessions, stored, trashed, now, ctx })   one pass: the flows to write
+//   advance({ sessions, stored, trashed, readPoints, now, ctx })   one pass: the flows to write
 //
 // ⚠️ Only solo-watch.mjs writes what this returns. Nothing here reads or writes a file, and nothing calls a model.
 // A step holds a title, times, file paths and the agent's own one-line update: never command output.
@@ -239,15 +239,20 @@ function holdAt(events, now) {
  * now (its newest event's), or null. Its changes (steps added, flows created) reach `flows` only when the whole
  * session went through.
  */
-function advanceSession(session, flows, { trashed, now, ctx }) {
+function advanceSession(session, flows, { trashed, readPoints, now, ctx }) {
   const events = session.events.filter(e => e?.t)
   resolveBackgroundTests(events)
   const keys = keyEvents(events, ctx)
   const hold = holdAt(events, now)
   const read = lastRead(flows, session.sessionId)
-  const readTo = read ? ms(read.at) : -Infinity
+  // The read point is the newest of: a stored flow's, and the one the caller kept (solo-watch.mjs). A flow the user
+  // deleted takes its `readTo` with it, and without the kept one its events would be read again into another flow.
+  const kept = ms(readPoints.get(session.sessionId))
+  const readTo = Math.max(read ? ms(read.at) : -Infinity, Number.isNaN(kept) ? -Infinity : kept)
+  // the stored flow this session was last on: none when the flow that holds the read point is gone
+  const last = read && ms(read.at) >= readTo ? read.flow : null
   // untitled work continues the flow this session was last on when that one is untitled too, until a ticket comes between
-  let ask = read?.flow.solo.task === 'none' ? read.flow.id : null
+  let ask = last?.solo.task === 'none' ? last.id : null
   const batches = new Map() // flow id -> { key, items }
   let current = null
   events.forEach((e, i) => {
@@ -257,7 +262,7 @@ function advanceSession(session, flows, { trashed, now, ctx }) {
       if (ms(e.t) <= readTo) {
         // already folded in, or passed over, on an earlier pass. It was this session's untitled flow if that is
         // the flow it was last read on; a later event in the feed says otherwise by setting `current` again.
-        current = read.flow.solo.task === 'none' ? read.flow.id : null
+        current = last?.solo.task === 'none' ? last.id : null
         return
       }
       ask ??= flowIdOf('none', session.sessionId, e.t)
@@ -306,13 +311,19 @@ function landed(ctx, task) {
   }
 }
 
-export function advance({ sessions, stored, trashed = new Set(), now, ctx }) {
+/**
+ * One pass. `stored`: the solo flows on disk, without the `derived` field listFlows adds. `trashed`: anything with
+ * `has(id)`, true for a flow that waits in the archive (it is not made again). `readPoints`: session id -> the
+ * newest time that session was ever read to, kept by the caller so it outlives a deleted flow. Returns only the
+ * flows that changed.
+ */
+export function advance({ sessions, stored, trashed = new Set(), readPoints = new Map(), now, ctx }) {
   const flows = new Map(stored.map(f => [f.id, structuredClone(f)]))
   const before = new Map(stored.map(f => [f.id, JSON.stringify(f)]))
   const on = new Map() // flow id -> what the session on it is doing
   for (const s of sessions) {
     try {
-      const id = advanceSession(s, flows, { trashed, now, ctx })
+      const id = advanceSession(s, flows, { trashed, readPoints, now, ctx })
       const live = liveOf(s)
       if (id && (live !== 'idle' || !on.has(id))) on.set(id, live)
     } catch {
