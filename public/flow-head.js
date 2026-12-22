@@ -41,6 +41,7 @@
     `<p><b>How to test</b>: try each ${dfn('test step')} and tick I saw this; the ticks stay in this browser only.</p>` +
     '<p><b>Details</b>: the full summary and the commits.</p>' +
     '<p><b>Explain</b> walks through the flow one slide at a time: what and why, before and after, how it works, its path through the agents and the QA result.</p>' +
+    '<p><b>Live</b> (a solo walkthrough only) is what the session did, step by step, as it works: the newest step is last, with the agent\'s own words under the step they followed.</p>' +
     '<p><b>Cost</b>: the tokens this flow used and about what they cost at the configured prices. A reply counts for the flow when its agent was working on it at the time, shared evenly when that agent had several flows open. Beside it, an estimate from similar finished flows, and once it finished, the estimate against what it really took.</p>' +
     '<p><b>Send</b>: when the agent says the work is ready, review it here and send it as a pull request; nothing is sent until you click.</p>' +
     `<p>${dfn('status', 'Status')} lists what is built, what is left and the decisions; ${dfn('process', 'Process')} is the full chart. ` +
@@ -85,9 +86,11 @@
       : '<button type="button" class="link" data-delete>Delete</button>'
     // a refused status change is said here, under the menu it came from, with the menu on the real status (QA B-7)
     const said = refused ? `<p class="small fl-refused" role="alert">${esc(refused)}</p>` : ''
+    // a solo walkthrough (flow-solo.js) is the dashboard's to write: its menu has Archive and Delete only
+    const own = f.solo ? '' : `<label class="small">Flow <select data-flow-status aria-label="Flow status">${statuses.map(s => `<option ${s === f.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>${said}
+        ${f.status !== 'dropped' ? '<button type="button" class="link" data-drop>Drop</button>' : ''}`
     const menu = `<details class="fl-more"${asking || refused ? ' open' : ''}><summary aria-label="Flow actions" title="Flow actions">⋯</summary><div class="fl-more-menu">
-        <label class="small">Flow <select data-flow-status aria-label="Flow status">${statuses.map(s => `<option ${s === f.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>${said}
-        ${f.status !== 'dropped' ? '<button type="button" class="link" data-drop>Drop</button>' : ''}
+        ${own}
         <button type="button" class="link" data-archive>${f.archivedAt ? 'Unarchive' : 'Archive'}</button>${del}</div></details>`
     return {
       head: `<div class="fl-open-top"><button type="button" class="link" data-close>← Flows</button></div>

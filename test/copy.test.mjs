@@ -109,7 +109,7 @@ test('the node and proof legends sit behind a ? popover, never on the page', () 
   }
   const build = read('flow.js').match(/function build\(\) \{[\s\S]*?addEventListener/)[0]
   assert.doesNotMatch(build, /flow-legend/, 'the Timeline toolbar has no legend row')
-  const opened = read('flows.js').match(/function buildOpened\(\) \{[\s\S]*?FlowZoom\.attach/)[0]
+  const opened = read('flows.js').match(/function buildOpened\(f\) \{[\s\S]*?FlowZoom\.attach/)[0]
   assert.doesNotMatch(opened, /fl-legend/, 'the opened flow has no legend row')
 })
 

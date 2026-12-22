@@ -43,6 +43,7 @@ export async function learnRoute(b, learn) {
   if (typeof flowId !== 'string' || !SLUG.test(flowId)) return bad('flowId must be a flow id (a-z, 0-9 and dashes).')
   const flow = readFlow(flowId)
   if (!flow) return reply(404, { error: `No flow ${flowId}.` })
+  if (flow.solo) return reply(200, { learned: [], skipped: [], cost: 0 }) // a solo walkthrough never starts a model turn
   if (learning.has(flowId)) return reply(200, { busy: true })
   const terms = termsOfFlow(flow)
   const unknown = terms.filter(t => !lookup(t.key))

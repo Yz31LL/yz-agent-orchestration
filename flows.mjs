@@ -95,6 +95,11 @@ export const EVIDENCE_KINDS = ['commit', 'diff', 'test', 'shot', 'url', 'note']
 export const ASK_KINDS = ['yesno', 'text']
 /** What a solo flow says its session is doing: the words of public/pipeline-live.js (solo-flow.mjs sets it). */
 export const SOLO_LIVE = ['working', 'quiet', 'waiting', 'idle']
+// A solo walkthrough (a flow with a `solo` field) is the dashboard's to write (solo-watch.mjs). The page may archive
+// and delete it, as on every flow; every other write to one is refused with this sentence, or the watcher's next pass
+// would undo it: the flow actions (factory-routes.mjs), the phone (phone-actions.mjs) and the routing correction
+// (routing-routes.mjs).
+export const SOLO_LOCKED = 'A solo walkthrough is written by the dashboard: it can only be archived or deleted.'
 
 const SLUG = /^[a-z0-9-]+$/
 const TICKET = /^[A-Z]+-\d+$/

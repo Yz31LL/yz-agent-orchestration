@@ -9,10 +9,12 @@
   let on = false
   let last = null // the data of the last poll, to write the head again after a re-route
 
+  // what the board's switch shows (flow-solo.js): All, Orchestrated or Solo; the head's numbers follow it
+  const picked = d => (window.FlowSolo ? window.FlowSolo.pick(d?.flows, window.FlowSolo.filter.get()) : d?.flows || [])
   // shown: an archived flow open by link sits in the data, but never in the head's count (flow-board.js)
-  const flowsOf = d => window.FlowBoard?.shown(d?.flows) || d?.flows || []
+  const flowsOf = d => window.FlowBoard?.shown(picked(d)) || picked(d)
   // the cards on the board: every flow still on its way along its route (FlowBoard.groups), a done one at Push too
-  const live = d => window.FlowBoard.groups(d?.flows).live
+  const live = d => window.FlowBoard.groups(picked(d)).live
   const newest = d => flowsOf(d).map(f => f.updatedAt).filter(Boolean).sort().pop()
 
   function paint() {
@@ -25,6 +27,7 @@
     window.Shell.setStatus(at ? `updated ${window.Shell.ago(at)}` : 'No flows',
       `<p>The number is the flows still on their way: <b>${n}</b> of <b>${all}</b>, open and blocked ones, and done ones whose route has not reached the Output yet (QA passed, Push waiting). ` +
       'Flows that reached the Output sit below them under Done; dropped ones behind Show dropped.</p>' +
+      '<p>The switch above the board picks which flows show: <b>All</b>, <b>Orchestrated</b> (the flows your agents write) or <b>Solo</b> (walkthroughs the dashboard writes for a session working alone, with no agent and no route). The number follows it.</p>' +
       '<p>Updated is the newest change to any flow. The page reads them again every 15 seconds.</p>' +
       '<p><b>Archive</b> and <b>Delete</b> (on each card, and in an open flow\'s ⋯ menu) take a flow off the board. Both keep it in the <b>flow archive</b> (the link under the board): ' +
       'an archived flow is put away, a deleted one waits there until you choose Delete for good. Nothing leaves by a timer. ' +

@@ -68,7 +68,7 @@
   async function load() {
     const mine = ++gen
     try {
-      const r = await fetch('/api/flows')
+      const r = await fetch('/api/flows?solo=any') // solo walkthroughs too (flow-solo.js): the board's switch picks which show
       let j = await r.json()
       if (!r.ok) throw new Error(j.error || r.status)
       if (mine !== gen || !mounted()) return
@@ -159,20 +159,24 @@
   function renderBoard() {
     // by route, not status: a flow still on its way is a card by its agent, even when done (QA passed, Push
     // waiting); Done holds only what reached the Output (FlowBoard.groups, never an archived one)
-    const { live, done, dropped } = window.FlowBoard.groups(data.flows)
+    const which = window.FlowSolo.filter.get() // All, Orchestrated or Solo
+    const { live, done, dropped } = window.FlowBoard.groups(window.FlowSolo.pick(data.flows, which))
     done.sort(byNewest)
     dropped.sort(byNewest)
-    const groups = agentOrder(new Set(live.map(f => f.agent))).map(a => {
-      const list = live.filter(f => f.agent === a).sort(byNewest)
+    const own = live.filter(f => !f.solo) // the agents' columns; solo flows get ONE column after them, whatever their session is called
+    const groups = agentOrder(new Set(own.map(f => f.agent))).map(a => {
+      const list = own.filter(f => f.agent === a).sort(byNewest)
       return `<div class="fl-group"><h3 class="fl-group-h">${esc(a)} <span class="faint">· ${list.length}</span></h3><div class="fl-cards">${list.map(card).join('')}</div></div>`
     })
+    groups.push(window.FlowSolo.column(live.filter(f => f.solo).sort(byNewest), { asking: cardAsking }))
+    const tile = f => (f.solo ? window.FlowSolo.small(f, { asking: cardAsking }) : small(f))
     const bad = data.invalid || []
     // The page head says `Flows · N` (flows-page.js), so the board has no title of its own.
     board.innerHTML = `<section class="fl-board">
-        ${dropped.length ? `<div class="section-head fl-board-head"><button type="button" class="link fl-dropped-t" data-dropped aria-pressed="${showDropped}" title="Show the dropped flows">Show dropped</button></div>` : ''}
-        ${groups.join('') || '<p class="small faint fl-none">No open flows. <button type="button" class="help" aria-label="How flows start">?</button></p>'}
-        ${done.length ? `<div class="fl-group"><h3 class="fl-group-h">Done <span class="faint">· ${done.length}</span></h3><div class="fl-smalls">${done.map(small).join('')}</div></div>` : ''}
-        ${showDropped && dropped.length ? `<div class="fl-group"><h3 class="fl-group-h">Dropped <span class="faint">· ${dropped.length}</span></h3><div class="fl-smalls">${dropped.map(small).join('')}</div></div>` : ''}
+        <div class="section-head fl-board-head">${window.FlowSolo.switchHtml(which)}${dropped.length ? `<button type="button" class="link fl-dropped-t" data-dropped aria-pressed="${showDropped}" title="Show the dropped flows">Show dropped</button>` : ''}</div>
+        ${groups.join('') || `<p class="small faint fl-none">${window.FlowSolo.none(which)} <button type="button" class="help" aria-label="How flows start">?</button></p>`}
+        ${done.length ? `<div class="fl-group"><h3 class="fl-group-h">Done <span class="faint">· ${done.length}</span></h3><div class="fl-smalls">${done.map(tile).join('')}</div></div>` : ''}
+        ${showDropped && dropped.length ? `<div class="fl-group"><h3 class="fl-group-h">Dropped <span class="faint">· ${dropped.length}</span></h3><div class="fl-smalls">${dropped.map(tile).join('')}</div></div>` : ''}
         ${bad.length ? `<p class="small warn">Could not read ${bad.map(b => `${esc(b.id)} (${esc((b.problems || []).join('; '))})`).join(', ')}</p>` : ''}
         ${window.FlowTrash.linksHtml(data.counts)}
       </section>`
@@ -183,14 +187,15 @@
 
   // ═══ the opened flow ═══
 
-  function buildOpened() {
+  function buildOpened(f) {
     board.innerHTML = `<section class="card fl-open">
         <div class="fl-open-head"></div>
-        <div class="flow-tools fl-tools">${window.FlowTabs.tabs(view)}<span class="fl-zoom">${window.FlowZoom.controls()}</span>
+        <div class="flow-tools fl-tools">${window.FlowTabs.tabs(view, f)}<span class="fl-zoom">${window.FlowZoom.controls()}</span>
           <button type="button" class="help meta-r" aria-label="What the views and marks mean">?</button></div>
         <div class="fl-open-sub"></div>
         <div class="fl-hand" hidden></div>
         <div class="fl-quality" hidden></div>
+        ${f.solo ? '<div class="fl-live" id="flPanelLive" role="tabpanel" aria-labelledby="flTabLive"></div>' : ''}
         <div class="fl-out" id="flPanelOutput" role="tabpanel" aria-labelledby="flTabOutput"></div>
         <div class="fl-explain" id="flPanelExplain" role="tabpanel" aria-labelledby="flTabExplain"></div>
         <div class="fl-stat" id="flPanelStatus" role="tabpanel" aria-labelledby="flTabStatus"></div>
@@ -239,6 +244,7 @@
     if (opened.refused && f.status !== opened.refusedStatus) opened.refused = null
     const h = window.FlowHead.html(f, { tickets, envPill, statusPill, statuses: FLOW_STATUS, asking: opened.asking, refused: opened.refused })
     $('.fl-open', board).dataset.flow = f.id // where a word card finds its flow (term-card.js)
+    $('.fl-open', board).classList.toggle('is-solo', !!f.solo) // the dashboard's own flow: its change controls are hidden (flow-solo.css)
     if (opened.head !== h.head) { $('.fl-open-head', board).innerHTML = h.head; opened.head = h.head }
     if (opened.sub !== h.sub) { $('.fl-open-sub', board).innerHTML = h.sub; opened.sub = h.sub }
     $('.fl-open-sub [data-updated]', board).textContent = h.updated // text only: the minute ticking never redraws the sub
@@ -328,14 +334,16 @@
       opened.built = false
       return
     }
-    if (!opened.built) { buildOpened(); opened.built = true; opened.head = opened.sub = opened.chart = opened.drawn = opened.ro = null; showView() }
+    if (!opened.built) { buildOpened(f); opened.built = true; opened.head = opened.sub = opened.chart = opened.drawn = opened.ro = null; showView() }
     renderReadonly(f)
     renderHead(f)
     window.FlowHand?.fill($('.fl-hand', board), f, { needs: !!window.HumanReview?.needsHand(f.id), readonly: readonly(f) })
-    window.QualityFlow?.fill($('.fl-quality', board), f) // the risk label, the self-check, the second opinion (quality-flow.js)
-    window.Glossary?.autoLearn(f) // its unknown marked words, once (glossary-store.js)
+    // never for a solo walkthrough: both ask the server about the flow, and learning words is a model turn
+    if (!f.solo) window.QualityFlow?.fill($('.fl-quality', board), f) // the risk label, the self-check, the second opinion (quality-flow.js)
+    if (!f.solo) window.Glossary?.autoLearn(f) // its unknown marked words, once (glossary-store.js)
     // Only the shown view draws: a hidden chart would fit to a 0 px width. Output and Status gate their own redraw.
-    if (view === 'output') return window.FlowOutput.fill($('.fl-out', board), f)
+    if (view === 'live') return window.FlowLive.fill($('.fl-live', board), f) // a solo flow's walkthrough (flow-live.js)
+    if (view === 'output') return f.solo ? window.FlowLive.story($('.fl-out', board), f) : window.FlowOutput.fill($('.fl-out', board), f)
     if (view === 'explain') return window.FlowExplainView.fill($('.fl-explain', board), f)
     if (view === 'status') {
       window.FlowStatus.fill($('.fl-stat', board), f)
@@ -374,6 +382,7 @@
     $('.fl-out', board).hidden = view !== 'output'
     $('.fl-explain', board).hidden = view !== 'explain'
     $('.fl-stat', board).hidden = view !== 'status'
+    if ($('.fl-live', board)) $('.fl-live', board).hidden = view !== 'live' // a solo flow only
     const drawer = $('.fl-drawer', board)
     drawer.hidden = view !== 'process' || !drawer.innerHTML
   }
@@ -396,12 +405,15 @@
     if (!form) return
     e.preventDefault()
     const value = new FormData(form).get('answer').trim()
-    if (value && opened && !readonly(flowOf(opened.id))) answer(opened.id, form.dataset.text, value)
+    // a solo walkthrough takes no answer: its form is hidden (flow-solo.css), and this refuses it too
+    if (value && opened && !readonly(flowOf(opened.id)) && !flowOf(opened.id)?.solo) answer(opened.id, form.dataset.text, value)
   }
   function onBoardClick(e) {
     const t = e.target.closest('[data-ticket]')
     if (t) { e.stopPropagation(); return window.FactoryView?.gotoTicket(t.dataset.ticket) }
     if (e.target.closest('[data-dropped]')) { showDropped = !showDropped; return renderBoard() }
+    const pressed = e.target.closest('[data-filter]') // the board's switch: remembered, the head count follows (flows-page.js)
+    if (pressed) { window.FlowSolo.filter.set(pressed.dataset.filter); renderBoard(); for (const fn of loaded) fn(data); return void board.querySelector(`[data-filter="${pressed.dataset.filter}"]`)?.focus() }
     if (e.target.closest('[data-close]')) return close()
     const act = e.target.closest('[data-card-archive], [data-card-delete], [data-card-cancel]') // a card's own Archive and Delete
     if (act) return void cardAction(act)
@@ -412,6 +424,8 @@
     if (e.target.closest('[data-ro-restore]')) return void restoreOpened(f)
     // an archived or deleted flow: the views, their tabs and links still work; nothing that would change it does
     if (readonly(f) && e.target.closest('[data-drop], [data-archive], [data-delete], [data-answer], [data-reopen], [data-retry], [data-ask-chat]')) return
+    // a solo walkthrough is the dashboard's to write: Archive and Delete work, nothing else that would change it
+    if (f.solo && e.target.closest('[data-drop], [data-answer], [data-reopen], [data-retry], [data-ask-chat]')) return
     if (e.target.closest('[data-drop]')) {
       if (confirm(`Drop the flow ${f.title}? It moves behind show dropped.`)) post(f.id, 'drop').then(r => r && load())
       return
@@ -447,6 +461,7 @@
   async function onBoardChange(e) {
     const f = flowOf(opened?.id)
     if (!f || readonly(f)) return
+    if (f.solo) return // a solo walkthrough is the dashboard's to write: no status, tick or verify change
     const el = e.target
     let r = null
     if (el.matches('[data-flow-status]')) {
@@ -474,7 +489,7 @@
   }
   function onBoardKey(e) {
     // The tabs: Left and Right move along Output, Status and Process, wrapping (the ARIA tabs pattern).
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest('.fl-tabs [data-view]')) return setView(window.FlowTabs.step(view, e.key === 'ArrowRight' ? 1 : -1), true)
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest('.fl-tabs [data-view]')) return setView(window.FlowTabs.step(view, e.key === 'ArrowRight' ? 1 : -1, flowOf(opened?.id)), true)
     if (e.key !== 'Enter' || e.target.closest('button, input, select, textarea')) return
     if (e.target.closest('.fl-out [data-goto]')) return onBoardClick(e) // a chart box is a link: Enter opens it
     const card = e.target.closest('[data-open]')
@@ -538,6 +553,7 @@
       if (opened?.id !== flowId) return
       if (f) data = { ...data, flows: [...data.flows.filter(x => x.id !== f.id), f] }
     }
+    view = window.FlowTabs.fit(view, flowOf(flowId), { fresh: !as && !nodeId }) // a solo flow opens on Live, and has no Explain
     render()
     if (!opened?.revealed) scrollTo(board) // a revealed node row has been scrolled to already
   }

@@ -36,7 +36,7 @@
 import path from 'node:path'
 
 import { gitFacts, LEVELS } from './flow-git.mjs'
-import { classify, gitSteps, keyEvents, resolveBackgroundTests } from './flow-keys.mjs'
+import { classify, gitSteps, keyEvents, resolveBackgroundTests, treeKeys } from './flow-keys.mjs'
 import { toNodes, finalize } from './flow-nodes.mjs'
 import { idsInBranch } from './transcripts.mjs'
 
@@ -82,15 +82,6 @@ export async function buildFlow({ lanes, hours, worktrees, git, nameOf, coordina
 
   const repoRe = new RegExp(`^${repo.replace(/[\\/]/g, '[\\\\/]').replace(/[.*+?^${}()|]/g, '\\$&')}[\\\\/]`, 'i')
   const branchOfTree = new Map(worktrees.map(w => [path.basename(w.path), w.branch]))
-  const multi = new Map()
-  for (const b of worktrees.map(w => w.branch)) {
-    const ids = idsInBranch(b)
-    if (ids.length > 1) for (const id of ids) multi.set(id, ids.join('+'))
-  }
-  for (const b of worktrees.map(w => w.branch)) {
-    const ids = idsInBranch(b)
-    if (ids.length === 1) multi.delete(ids[0]) // a branch of its own: keep it a task of its own
-  }
   // A SendMessage can address a running subagent by its agent id.
   const subById = new Map(lanes.flatMap(l => l.subagents.map(s => [s.id, s])))
   let seq = 0
@@ -101,12 +92,7 @@ export async function buildFlow({ lanes, hours, worktrees, git, nameOf, coordina
     nameOf: (key, fallback) => (subById.has(key) ? `subagent: ${clip(subById.get(key).description, 40)}` : nameOf(key, fallback)),
     nodeOfEvent: new Map(),
     nextId: () => `n${++seq}`,
-    keyOfId: id => multi.get(id) || id,
-    idsOfTree: name => {
-      const b = branchOfTree.get(name)
-      const ids = idsInBranch(b || '')
-      return ids.length ? ids : idsInBranch(name)
-    },
+    ...treeKeys(worktrees), // keyOfId and idsOfTree (flow-keys.mjs)
     short: p =>
       String(p || '')
         .replace(/^.*?[\\/]\.claude[\\/]+worktrees[\\/]+[^\\/]+[\\/]/i, '')

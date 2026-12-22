@@ -24,6 +24,9 @@
 // gets ONE line to stop (relay.mjs queueDeleted), unless that agent is the chat agent (the same rule
 // as Request test steps: no paid turn starts without the user). Its CLI then refuses the flow
 // (tools/flow-cli.mjs). Only these routes archive or delete: no agent command does.
+//
+// A solo walkthrough (a flow with a `solo` field, written by solo-watch.mjs) is archived, deleted and restored here
+// like any flow, with two differences: no stop line is ever queued for one, and it is never given a route.
 
 import { CONFIG } from './config.mjs'
 import { withRoute } from './flow-route.mjs'
@@ -54,11 +57,14 @@ export function deleteRoute(id, b, relay) {
   if (!flow) return no(404, `No flow ${id}.`)
   const working = live(flow)
   if (working && b?.confirm !== true) {
-    return ok({ ok: false, needsConfirm: true, message: `${flow.agent} may still be working on this. Delete it anyway?` })
+    // a solo walkthrough has no agent to name: the dashboard writes it, and stops while it waits in the archive
+    const who = flow.solo ? 'A session' : flow.agent
+    return ok({ ok: false, needsConfirm: true, message: `${who} may still be working on this. Delete it anyway?` })
   }
   const { deletedAt } = moveToTrash(id)
   relay.drop(id)
-  if (working && flow.agent !== CONFIG.factory.chat.name) relay.queueDeleted(id, flow.title, flow.agent)
+  // never for a solo flow: its session did not write it, so a stop line would be a paid turn about nothing
+  if (working && !flow.solo && flow.agent !== CONFIG.factory.chat.name) relay.queueDeleted(id, flow.title, flow.agent)
   return ok({ ok: true, deletedAt })
 }
 
@@ -67,7 +73,8 @@ const archivedRow = f => ({ id: f.id, title: f.title, agent: f.agent, status: f.
 
 /** Both groups of the flow archive, each the newest first. ⚠️ A Deleted group that cannot be read leaves it empty with `deletedError`, never a failed page. */
 export function archiveList() {
-  const archived = listFlows({ archived: true }).flows.map(archivedRow).sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt)))
+  // solo walkthroughs too: the page can archive one, so the archive must be able to give it back
+  const archived = listFlows({ archived: true, solo: 'any' }).flows.map(archivedRow).sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt)))
   try {
     return ok({ archived, deleted: listTrash() })
   } catch (err) {
@@ -95,8 +102,8 @@ export function purgeRoute(id) {
 
 /**
  * What a flow route answers for an id (a slug, checked by the caller) that was deleted; null when it was not, or a
- * flow has that id again. `read` (a plain GET of the flow): the flow as stored, with derived, its route and
- * `deletedAt`, so the page opens it read-only. Anything else: 404 `<id> was deleted: it is in the flow archive.`
+ * flow has that id again. `read` (a plain GET of the flow): the flow as stored, with derived, its route (a solo
+ * flow has none) and `deletedAt`, so the page opens it read-only. Anything else: 404 `<id> was deleted: it is in the flow archive.`
  */
 export function trashedFlow(id, read = false) {
   if (!isTrashed(id)) return null
@@ -104,5 +111,5 @@ export function trashedFlow(id, read = false) {
   if (!flow) return no(404, `${id} was deleted: it is in the flow archive.`)
   const problems = validateFlow(flow)
   if (problems.length) return no(400, problems.join('\n'))
-  return ok({ ...flow, derived: derive(flow), ...withRoute(flow, pipelineGraph(CONFIG)) })
+  return ok({ ...flow, derived: derive(flow), ...(flow.solo ? {} : withRoute(flow, pipelineGraph(CONFIG))) }) // no route for a solo flow
 }

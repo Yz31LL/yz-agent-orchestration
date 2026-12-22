@@ -216,3 +216,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* A solo session's tile with its Walkthrough link under it (agent-cards.js tile). The link is beside the tile, not
+   inside it: the tile is one button. */
+.ac-cell { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ac-walk { justify-self: start; padding: 0 2px; font-size: 12px; }

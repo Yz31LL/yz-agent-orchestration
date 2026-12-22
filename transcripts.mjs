@@ -115,8 +115,27 @@ function newScan() {
   }
 }
 
-/** Reads whatever was appended to `file` since last time. */
-export async function scanTranscript(file, ownCwd, knownTrees) {
+const inflight = new Map() // file -> the promise of its newest scan, while one runs
+
+/**
+ * Reads whatever was appended to `file` since last time.
+ * ⚠️ One scan per file at a time: two overlapping reads both start at the same `scan.offset` (it moves only at the
+ * end), so every appended line would be handled twice and the feed would hold each event twice. Each call is CHAINED
+ * after the file's previous one rather than handed the same promise, so a later caller also gets the bytes appended
+ * after the first call started.
+ */
+export function scanTranscript(file, ownCwd, knownTrees) {
+  const next = (inflight.get(file) || Promise.resolve())
+    .catch(() => {})
+    .then(() => readNew(file, ownCwd, knownTrees))
+    .finally(() => {
+      if (inflight.get(file) === next) inflight.delete(file)
+    })
+  inflight.set(file, next)
+  return next
+}
+
+async function readNew(file, ownCwd, knownTrees) {
   const { size, mtime } = await fs.stat(file)
   let scan = scans.get(file)
   if (!scan || size < scan.offset) {

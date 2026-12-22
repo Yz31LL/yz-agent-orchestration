@@ -7,9 +7,11 @@
 // the key is 'none'.
 // Pure: events in, keys and items out.
 
+import path from 'node:path'
+
 import { OUTCOME } from './flow-nodes.mjs'
 import { testOutcome } from './report.mjs'
-import { idsInText } from './transcripts.mjs'
+import { idsInBranch, idsInText } from './transcripts.mjs'
 
 const WORKTREE_IN_TEXT = /\.claude[\\/]+worktrees[\\/]+([A-Za-z0-9+._-]+)/g
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
@@ -157,4 +159,31 @@ export function keyEvents(events, ctx) {
     if (isBrief(events[i]) && !explicitKey(events[i], ctx)) next = null
   }
   return out.map(k => k || 'none')
+}
+
+/**
+ * The two lookups keyEvents asks its context for, from the worktree list ([{ path, branch }]): the tickets a
+ * worktree folder stands for (its branch's, else its folder name's), and the task a ticket id belongs to. A branch
+ * that names several tickets is ONE task (`A+B`), unless one of them also has a branch of its own. The Flow view
+ * (flow.mjs) and the solo watcher (solo-watch.mjs) both build their context from this.
+ */
+export function treeKeys(worktrees) {
+  const branchOfTree = new Map(worktrees.map(w => [path.basename(w.path), w.branch]))
+  const multi = new Map()
+  for (const b of worktrees.map(w => w.branch)) {
+    const ids = idsInBranch(b)
+    if (ids.length > 1) for (const id of ids) multi.set(id, ids.join('+'))
+  }
+  for (const b of worktrees.map(w => w.branch)) {
+    const ids = idsInBranch(b)
+    if (ids.length === 1) multi.delete(ids[0]) // a branch of its own: keep it a task of its own
+  }
+  return {
+    keyOfId: id => multi.get(id) || id,
+    idsOfTree: name => {
+      const b = branchOfTree.get(name)
+      const ids = idsInBranch(b || '')
+      return ids.length ? ids : idsInBranch(name)
+    },
+  }
 }

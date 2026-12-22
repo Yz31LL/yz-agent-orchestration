@@ -38,3 +38,15 @@ test('a running subagent carries startedAt, never after its last write', async (
   assert.ok(!Number.isNaN(Date.parse(sub.startedAt)), sub.startedAt)
   assert.ok(Date.parse(sub.startedAt) <= Date.parse(sub.updatedAt))
 })
+
+test('two overlapping scans of one file read each appended line once', async () => {
+  const file = path.join(TMP, 'race.jsonl')
+  const note = text => reply('claude-opus-5-5', text)
+  fs.writeFileSync(file, [note('note 1'), note('note 2'), note('note 3')].join('\n') + '\n')
+  await scanTranscript(file, '', null)
+  fs.appendFileSync(file, [note('note 4'), note('note 5')].join('\n') + '\n')
+  const [a, b] = await Promise.all([scanTranscript(file, '', null), scanTranscript(file, '', null)])
+  assert.equal(a, b, 'one scan record per file')
+  assert.equal(a.lines, 5)
+  assert.deepEqual(a.feed.events.map(e => e.text), ['note 1', 'note 2', 'note 3', 'note 4', 'note 5'])
+})
