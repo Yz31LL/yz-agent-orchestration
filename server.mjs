@@ -52,6 +52,7 @@ import { buildReport } from './report.mjs'
 import { compareTickets } from './ticket-ids.mjs'
 import { claudeRun, makeRelay } from './relay.mjs'
 import { startReworkWatch } from './qa-rework.mjs'
+import { makeSoloWatch } from './solo-watch.mjs' // solo walkthroughs: a flow for work a session does without the orchestration
 import { makeProjectRoutes } from './projects-routes.mjs'
 import { makeTokenRoute } from './token-routes.mjs'
 import { makePredictRoute } from './predict-routes.mjs'
@@ -264,6 +265,21 @@ let runningForWaits = [] // the running (not pinned-and-closed) sessions as of t
 const waitingNow = () => standingWaits(readWaits(), runningForWaits, tailAfter)
 useWaitingSessions(waitingNow)
 useSessionReplies({ replies: makeSessionReplies({ run: claudeRun }), nameOf: id => runningForWaits.find(x => x.sessionId === id)?.name || null })
+
+// Solo walkthroughs (solo-watch.mjs): every 20 seconds, a flow for each task a session works on alone. It reads the
+// same cached transcript scans as the status below, and it is the only writer of a flow with a `solo` field.
+const soloWatch = makeSoloWatch({
+  sessions: liveSessions,
+  scan: async (s, trees) => {
+    const file = await transcriptFile(s)
+    return file ? scanTranscript(file, String(s.cwd || '').toLowerCase(), new Set(trees.map(w => path.basename(w.path)))) : null
+  },
+  waits: waitingNow,
+  worktrees: listWorktrees,
+  tickets: () => loadSources().tickets,
+  git,
+  ownIds: () => [chatStatus().sessionId].filter(Boolean), // the Ask drawer chat: the one dashboard run that keeps a transcript
+})
 
 /** Live sessions in the watched repo, from the harness's session registry. */
 async function liveSessions() {
@@ -539,6 +555,7 @@ async function buildStatus() {
     // Who this agent is talking with: the newest edge it is part of, in 30 min.
     const c = talk.find(x => (x.from === a.label || x.to === a.label) && Date.now() - new Date(x.t) < 30 * 60_000)
     a.talkingWith = c ? { with: c.from === a.label ? c.to : c.from, direction: c.from === a.label ? 'to' : 'from', t: c.t, via: c.via } : null
+    a.walkthrough = soloWatch.walkthroughOf(a.sessionId) || null // a solo session's flow (solo-watch.mjs): Home links to it
     stripInternal(a)
   }
   agents.sort((a, b) => Number(b.coding) - Number(a.coding) || a.label.localeCompare(b.label))
@@ -1054,6 +1071,7 @@ startAutoRefresh()
 tokenRoute.start() // Pipeline tokens: the first read of the transcripts, in the background
 qualityRoute.start() // risk labels, and the automatic lesson and second-opinion runs (quality-watch.mjs)
 predictRoute.start() // Predict and warn: an estimate stored once on each open flow, now and every minute
+soloWatch.start() // solo walkthroughs: a pass now and every 20 seconds (solo-watch.mjs)
 routingRoute.start() // Routing: each finished flow gets its one outcome line (routing-outcomes.mjs), once a minute
 prListRoute.start() // the Pull requests list: the states read now and every minute, in the background
 insightServer.start() // the watchdog: its checks now and every minute, its four safe repairs (heal-runner.mjs)

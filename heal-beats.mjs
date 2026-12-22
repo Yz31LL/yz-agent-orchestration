@@ -14,6 +14,7 @@
 //   prlist    the Pull requests list's read of GitHub, every minute (prlist-store.mjs)
 //   quality   the quality watch: risk labels, lessons and second opinions, every 30 seconds (quality-watch.mjs)
 //   rework    the QA rework watch, every 15 seconds (qa-rework.mjs)
+//   solo      the solo walkthrough watch, every 20 seconds (solo-watch.mjs)
 // Not here: the Learn verdict baselines are not a loop (each is written at the moment a rule changes), and the phone
 // access watcher (phone-wiring.mjs) is left to the phone feature's own files.
 //
