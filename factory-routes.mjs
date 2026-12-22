@@ -155,6 +155,9 @@ const sameOrigin = (req, port) => !req.headers.origin || originAllowed(req.heade
  * whoever pressed it.
  */
 const USER_ONLY = new Set(['hand', 'senior-release', 'complete'])
+// A solo walkthrough (a flow with a `solo` field) is the dashboard's to write (solo-watch.mjs). The page may archive
+// and delete it, as on every flow; every other write to one is refused, or the watcher's next pass would undo it.
+const SOLO_LOCKED = 'A solo walkthrough is written by the dashboard: it can only be archived or deleted.'
 const pageOrigin = (req, port) => !!req.headers.origin && originAllowed(req.headers.origin, port)
 
 export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CONFIG.port, fetched, relay, explain = explainTurn, learn = learnTerms, getStatus, settings, pipelineConfig = null, onCompleted = () => {} } = {}) {
@@ -186,6 +189,7 @@ export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CO
     if (trashed) return send(res, trashed), true
     if (action === 'archive' && post) return send(res, archiveRoute(id, await body(req))), true
     if (action === 'delete' && post) return send(res, deleteRoute(id, await body(req), relay)), true
+    if (flowPath && action && post && readFlow(id)?.solo) return json(res, 409, { error: SOLO_LOCKED }), true
     if (p === '/api/archive' && !post) return send(res, archiveList()), true
     const [, trashId, trashAction] = TRASH_PATH.exec(p) || []
     if (trashId && !SLUG.test(trashId)) return json(res, 400, { error: 'Flow id must match /^[a-z0-9-]+$/.' }), true
@@ -268,7 +272,9 @@ function labelOf(raw) {
 // ═══ Flow handlers ═══
 
 function filterOf(q) {
-  return { open: q.get('open') === '1', waiting: q.get('waiting') === '1', agent: q.get('agent') || undefined, ticket: q.get('ticket') || undefined, archived: q.get('archived') === '1' }
+  // solo: left out, the orchestration's flows only (every caller but the Flows page); `1`, only solo walkthroughs; `any`, both
+  const solo = q.get('solo') === 'any' ? 'any' : q.get('solo') === '1'
+  return { open: q.get('open') === '1', waiting: q.get('waiting') === '1', agent: q.get('agent') || undefined, ticket: q.get('ticket') || undefined, archived: q.get('archived') === '1', solo }
 }
 
 /**
@@ -285,7 +291,9 @@ function flowList(q) {
     console.error(`archive: could not count the deleted flows: ${err?.message || err}`)
   }
   const graph = pipelineGraph(CONFIG)
-  return { flows: flows.map(f => ({ ...f, ...withRoute(f, graph) })), invalid, counts }
+  // ⚠️ A solo flow gets NO route: withRoute infers one for any flow, and a guessed route would keep a finished
+  // walkthrough on the board as still on its way (public/flow-board.js groups by route when there is one).
+  return { flows: flows.map(f => (f.solo ? f : { ...f, ...withRoute(f, graph) })), invalid, counts }
 }
 
 const noFlow = (res, id) => json(res, 404, { error: `No flow ${id}.` })
@@ -295,7 +303,7 @@ function showFlow(res, id) {
   if (!flow) return noFlow(res, id)
   const problems = validateFlow(flow)
   if (problems.length) return json(res, 400, { error: problems.join('\n') })
-  json(res, 200, { ...flow, derived: derive(flow), ...withRoute(flow, pipelineGraph(CONFIG)) })
+  json(res, 200, { ...flow, derived: derive(flow), ...(flow.solo ? {} : withRoute(flow, pipelineGraph(CONFIG))) }) // no route for a solo flow (flowList)
 }
 
 /**
