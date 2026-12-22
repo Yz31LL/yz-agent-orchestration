@@ -101,7 +101,8 @@
       d,
       key: T().normalise(d.dataset.term),
       raw: String(d.dataset.raw || d.textContent || d.dataset.term || '').trim(),
-      flowId: d.closest('[data-flow]')?.dataset.flow || '',
+      // a solo walkthrough is no flow here: the server refuses ask-term on one (409), so Ask the agent prefills the Ask drawer
+      flowId: d.closest('[data-flow]:not(.is-solo)')?.dataset.flow || '',
       rect: d.getBoundingClientRect?.(),
       pinned: pin,
       via,

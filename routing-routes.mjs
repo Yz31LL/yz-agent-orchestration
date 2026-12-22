@@ -8,7 +8,8 @@
 //                                     routing.rules through config-write.mjs, every other byte kept; 400 with every
 //                                     problem in plain lines. The page asks the user first (a plain confirm)
 //   POST /api/routing/flows/<id>      { type | null }: the user's correction of a flow's task type (null takes it off);
-//                                     the record is worked out again and written through writeFlow
+//                                     the record is worked out again and written through writeFlow; 409 on a solo
+//                                     walkthrough, which the dashboard writes (flows.mjs SOLO_LOCKED)
 //   GET  /api/routing/tickets         { tickets: { <ID>: { kind, reason, by, confidence, type, typeConfidence,
 //                                     typeReason, typeBy, size, suggested, suggestion, duplicate? } }, counts,
 //                                     model: { on, model, running, unsure } }: intake for every ticket the
@@ -29,7 +30,7 @@
 import { EFFORTS, MODELS } from './agent-settings.mjs'
 import { CONFIG, CONFIG_FILE } from './config.mjs'
 import { beat, registerLoop } from './heal-beats.mjs'
-import { listFlows, readFlow, writeFlow } from './flows.mjs'
+import { listFlows, readFlow, SOLO_LOCKED, writeFlow } from './flows.mjs'
 import { originAllowed } from './local-origin.mjs'
 import { pipelineGraph } from './pipeline.mjs'
 import { routingNow, writeRoutingRules } from './routing-config.mjs'
@@ -159,6 +160,7 @@ export function makeRoutingRoute({
     if (!SLUG.test(id)) return [400, { error: 'Flow id must match /^[a-z0-9-]+$/.' }]
     const flow = readFlow(id)
     if (!flow) return [404, { error: `No flow ${id}.` }]
+    if (flow.solo) return [409, { error: SOLO_LOCKED }] // the dashboard writes a solo walkthrough (flows.mjs SOLO_LOCKED)
     if (!b || !('type' in b)) return [400, { error: 'Send the task type, or null to take your correction off.' }]
     flow.routing = correctType(flow, b.type, { rules: reader().rules, graph: graph(), riskOf: providers().riskOf })
     writeFlow(flow)

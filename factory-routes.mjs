@@ -89,7 +89,7 @@ import { askTermRoute, explainRoute, learnRoute, listGlossary, removeRoute, term
 import { learnTerms } from './learn.mjs'
 import { originAllowed } from './local-origin.mjs'
 import { prGet, prRefresh, prSend } from './pr-routes.mjs'
-import { applyAnswer, applyVerify, derive, EVIDENCE_DIR, FLOW_STATUS, followsAnAsk, listFlows, readFlow, setNodeStatus, validateFlow, writeFlow } from './flows.mjs'
+import { applyAnswer, applyVerify, derive, EVIDENCE_DIR, FLOW_STATUS, followsAnAsk, listFlows, readFlow, setNodeStatus, SOLO_LOCKED, validateFlow, writeFlow } from './flows.mjs'
 import { withRoute } from './flow-route.mjs'
 import { pipelineGraph } from './pipeline.mjs'
 import { pipelineGet, qaGet } from './pipeline-routes.mjs'
@@ -159,10 +159,6 @@ const sameOrigin = (req, port) => !req.headers.origin || originAllowed(req.heade
  * whoever pressed it.
  */
 const USER_ONLY = new Set(['hand', 'senior-release', 'complete'])
-// A solo walkthrough (a flow with a `solo` field) is the dashboard's to write (solo-watch.mjs). The page may archive
-// and delete it, as on every flow; every other write to one is refused, or the watcher's next pass would undo it.
-// The phone refuses with the same sentence (phone-actions.mjs).
-export const SOLO_LOCKED = 'A solo walkthrough is written by the dashboard: it can only be archived or deleted.'
 const pageOrigin = (req, port) => !!req.headers.origin && originAllowed(req.headers.origin, port)
 
 export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CONFIG.port, fetched, relay, explain = explainTurn, learn = learnTerms, getStatus, settings, pipelineConfig = null, onCompleted = () => {} } = {}) {
@@ -194,6 +190,7 @@ export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CO
     if (trashed) return send(res, trashed), true
     if (action === 'archive' && post) return send(res, archiveRoute(id, await body(req))), true
     if (action === 'delete' && post) return send(res, deleteRoute(id, await body(req), relay)), true
+    // a solo walkthrough is the dashboard's to write: archive and delete above, every other action refused (flows.mjs SOLO_LOCKED)
     if (flowPath && action && post && readFlow(id)?.solo) return json(res, 409, { error: SOLO_LOCKED }), true
     if (p === '/api/archive' && !post) return send(res, archiveList()), true
     const [, trashId, trashAction] = TRASH_PATH.exec(p) || []

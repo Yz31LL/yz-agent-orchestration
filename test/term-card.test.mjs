@@ -35,12 +35,16 @@ function el(tag = 'div', props = {}) {
   return e
 }
 
-/** A chip as Terms.html draws it; `flow` is the id of the flow it sits in, `text` its paragraph. */
-function chip(term, raw = term, { flow = '', text = '' } = {}) {
+/**
+ * A chip as Terms.html draws it; `flow` is the id of the flow it sits in, `text` its paragraph. `solo`: that flow is
+ * a solo walkthrough (its element carries `is-solo` beside `data-flow`, as flows.js sets both on .fl-open), which a `:not(.is-solo)` skips.
+ */
+function chip(term, raw = term, { flow = '', text = '', solo = false } = {}) {
   const block = el('p', { textContent: text || raw })
-  const flowEl = flow ? el('section', { dataset: { flow } }) : null
+  const flowEl = flow ? el('section', { dataset: { flow }, className: solo ? 'fl-open is-solo' : 'fl-open' }) : null
+  const inFlow = sel => (sel.includes(':not(.is-solo)') && flowEl?.className.split(' ').includes('is-solo') ? null : flowEl)
   const d = el('dfn', { textContent: raw, dataset: { term, raw } })
-  d.closest = sel => (sel.includes('dfn[data-term]') ? d : sel.includes('#rail') ? null : sel.includes('[data-flow]') ? flowEl : sel.includes('p') ? block : null)
+  d.closest = sel => (sel.includes('dfn[data-term]') ? d : sel.includes('#rail') ? null : sel.includes('[data-flow]') ? inFlow(sel) : sel.includes('p') ? block : null)
   return d
 }
 
@@ -298,6 +302,16 @@ test('outside a flow, Ask the agent prefills the Ask drawer and posts nothing', 
   assert.equal(p.calls.filter(c => c.url.endsWith('/ask-term')).length, 0)
   assert.deepEqual(p.prefills, ['Explain "token" in the context of this dashboard: '])
   assert.equal(p.drawer.length, 1)
+})
+
+test('inside a solo walkthrough, Ask the agent is the same as outside a flow: it prefills the Ask drawer and posts nothing', async () => {
+  const p = await load()
+  p.fire('click', chip('token', 'token', { flow: 'solo-flin-1', solo: true }))
+  await p.advance(0)
+  p.press('ask')
+  await p.advance(0)
+  assert.equal(p.calls.filter(c => c.url.endsWith('/ask-term')).length, 0)
+  assert.deepEqual(p.prefills, ['Explain "token" in the context of this dashboard: '])
 })
 
 // ═══ Edit ═══

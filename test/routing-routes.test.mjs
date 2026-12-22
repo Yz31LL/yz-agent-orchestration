@@ -112,6 +112,21 @@ test('POST /api/routing/flows/<id>: the user corrects a flow task type; bad ids 
   assert.equal(listed.body.flows[0].id, 'typo')
 })
 
+test('POST /api/routing/flows/<id> refuses a solo walkthrough with 409 and leaves its file as it was', async () => {
+  const AT = '2026-12-22T01:00:00.000Z'
+  F.writeFlow({
+    id: 'solo-flin-1', title: 'A task', agent: 'side quest', tickets: [], status: 'open', why: '', createdAt: AT, updatedAt: AT,
+    nodes: [{ id: 'n1', type: 'step', title: 'Explored', status: 'doing' }],
+    solo: { task: 'FLIN-1', sessions: { 's-1': { readTo: AT } }, lastAt: AT, folded: 0, seq: 1, live: 'working' },
+  })
+  const file = path.join(F.FLOWS_DIR, 'solo-flin-1.json')
+  const before = fs.readFileSync(file, 'utf8')
+  const r = await call('POST', '/api/routing/flows/solo-flin-1', { type: 'docs' })
+  assert.equal(r.status, 409)
+  assert.equal(r.body.error, 'A solo walkthrough is written by the dashboard: it can only be archived or deleted.')
+  assert.equal(fs.readFileSync(file, 'utf8'), before)
+})
+
 test('GET /api/routing/tickets: kind, task type, suggestion and duplicate per ticket, with counts', async () => {
   const r = await call('GET', '/api/routing/tickets')
   assert.equal(r.status, 200)
