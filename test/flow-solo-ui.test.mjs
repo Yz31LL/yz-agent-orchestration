@@ -148,3 +148,111 @@ test('the new files are loaded in order and are on the syntax check', () => {
   const list = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).checkList
   assert.ok(list.includes('node --check public/flow-solo.js'))
 })
+
+// ═══ an opened solo flow ═══
+
+load(['flow-tabs.js', 'flow-live.js', 'flow-head.js'])
+const Tabs = window.FlowTabs
+const L = window.FlowLive
+const withSolo = extra => soloFlow({ solo: { ...soloFlow().solo, ...extra } })
+
+test('a solo flow has the tabs Live, Output, Status and Process, and no Explain; any other flow is unchanged', () => {
+  const names = h => [...h.matchAll(/data-view="(\w+)"/g)].map(m => m[1])
+  assert.deepEqual(names(Tabs.tabs('live', soloFlow())), ['live', 'output', 'status', 'process'])
+  assert.deepEqual(names(Tabs.tabs('output', plain())), ['output', 'explain', 'status', 'process'])
+  assert.deepEqual(names(Tabs.tabs('output')), ['output', 'explain', 'status', 'process'])
+  assert.match(Tabs.tabs('live', soloFlow()), /id="flTabLive" aria-controls="flPanelLive" aria-selected="true" tabindex="0" data-view="live">Live</)
+})
+
+test('the arrow keys step along the tabs a flow has', () => {
+  assert.equal(Tabs.step('live', 1, soloFlow()), 'output')
+  assert.equal(Tabs.step('live', -1, soloFlow()), 'process')
+  assert.equal(Tabs.step('output', 1, soloFlow()), 'status')
+  assert.equal(Tabs.step('output', 1, plain()), 'explain')
+  assert.equal(Tabs.step('output', 1), 'explain')
+})
+
+test('a solo flow opens on Live and never on Explain; another flow never on Live', () => {
+  assert.equal(Tabs.fit('status', soloFlow(), { fresh: true }), 'live')
+  assert.equal(Tabs.fit('status', soloFlow()), 'status') // a link to one step, or a tab asked for by name
+  assert.equal(Tabs.fit('explain', soloFlow()), 'live')
+  assert.equal(Tabs.fit('live', plain()), 'output')
+  assert.equal(Tabs.fit('explain', plain(), { fresh: true }), 'explain')
+  assert.equal(Tabs.fit('status', undefined, { fresh: true }), 'status')
+})
+
+test('Live is never the remembered tab', () => {
+  memory.clear()
+  Tabs.view.set('status')
+  assert.equal(Tabs.view.get(), 'status')
+  Tabs.view.set('live')
+  assert.equal(Tabs.view.get(), 'status')
+})
+
+test('the Live tab is a timeline: each step in order with its note, the step in progress last with the live dot', () => {
+  const h = L.timeline(soloFlow())
+  assert.deepEqual([...h.matchAll(/data-step="(\w+)"/g)].map(m => m[1]), ['n12', 'n13', 'n14'])
+  assert.match(h, /class="sl-step is-doing" data-step="n14"><div class="sl-step-top"><i class="sl-dot" data-live="working"/)
+  assert.match(h, /<span class="sl-t">Edited 3 files<\/span><span class="sl-at">\d+m<\/span><\/div><p class="sl-note">Removed both keys from the config\.<\/p>/)
+  assert.match(h, /class="sl-step is-ask" data-step="n12"/)
+  assert.equal((h.match(/class="sl-dot"/g) || []).length, 2) // the line above the timeline, and the step in progress
+})
+
+test('folded steps are said first, as Earlier: N steps', () => {
+  const h = L.timeline(soloFlow())
+  assert.ok(h.indexOf('Earlier: 11 steps') > 0 && h.indexOf('Earlier: 11 steps') < h.indexOf('data-step="n12"'))
+  assert.equal(L.timeline(withSolo({ folded: 0 })).includes('Earlier'), false)
+  assert.match(L.timeline(withSolo({ folded: 1 })), /Earlier: 1 step</)
+})
+
+test('the line above the timeline says what the session is doing and how many steps there are', () => {
+  assert.match(text(L.timeline(soloFlow())), /^Working now · 14 steps/)
+  assert.match(text(L.timeline(withSolo({ live: 'quiet' }))), /^Working, quiet for a while · 14 steps/)
+  assert.match(text(L.timeline(withSolo({ live: 'waiting' }))), /^Waiting on you · 14 steps/)
+  assert.match(text(L.timeline(withSolo({ live: 'idle' }))), /^Nobody is on it now · 14 steps/)
+  const done = L.timeline(soloFlow({ status: 'done', nodes: soloFlow().nodes.map(n => (n.status ? { ...n, status: 'done' } : n)) }))
+  assert.match(text(done), /^Finished · 14 steps/)
+  assert.equal(done.includes('sl-dot'), false)
+  assert.equal(done.includes('is-doing'), false)
+})
+
+test('a walkthrough with no step yet says so', () => {
+  assert.match(text(L.timeline(soloFlow({ nodes: [], solo: { ...soloFlow().solo, folded: 0 } }))), /No steps yet\.$/)
+})
+
+test('the Output tab of a solo flow is its story, each note with who said it; or one line when there is none', () => {
+  assert.match(text(L.storyHtml(soloFlow())), /^Story Removed both keys from the config\. Solo · \d+m Full suite is green, checking the browser next\. Solo · \d+m$/)
+  assert.match(text(L.storyHtml(soloFlow({ output: {} }))), /^No notes yet\./)
+})
+
+test('the menu of an opened solo flow has Archive and Delete only', () => {
+  const parts = { tickets: () => '', envPill: () => '', statusPill: s => s, statuses: ['open', 'blocked', 'done', 'dropped'] }
+  const solo = window.FlowHead.html(soloFlow(), parts).sub
+  assert.equal(solo.includes('data-flow-status'), false)
+  assert.equal(solo.includes('data-drop'), false)
+  assert.match(solo, /data-archive>Archive</)
+  assert.match(solo, /data-delete>Delete</)
+  const other = window.FlowHead.html(plain(), parts).sub
+  assert.match(other, /data-flow-status/)
+  assert.match(other, /data-drop/)
+})
+
+test('an opened solo flow draws Live, never asks the server to learn words or score it, and locks its controls', () => {
+  const flows = read('flows.js')
+  const lines = [
+    'window.FlowTabs.tabs(view, f)',
+    "if (view === 'live') return window.FlowLive.fill($('.fl-live', board), f)",
+    "f.solo ? window.FlowLive.story($('.fl-out', board), f) : window.FlowOutput.fill($('.fl-out', board), f)",
+    'if (!f.solo) window.Glossary?.autoLearn(f)',
+    'if (!f.solo) window.QualityFlow?.fill(',
+    'window.FlowTabs.fit(view, flowOf(flowId), { fresh: !as && !nodeId })',
+    "classList.toggle('is-solo', !!f.solo)",
+    'if (f.solo) return // a solo walkthrough',
+  ]
+  for (const line of lines) assert.ok(flows.includes(line), line)
+  assert.match(read('flow-solo.css'), /\.fl-open\.is-solo :is\(\[data-answer\]/)
+  const html = read('index.html')
+  const at = name => html.indexOf(`<script src="${name}"></script>`)
+  assert.ok(at('flow-solo.js') < at('flow-live.js') && at('flow-live.js') < at('flows.js'))
+  assert.ok(JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).checkList.includes('node --check public/flow-live.js'))
+})

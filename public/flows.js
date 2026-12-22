@@ -187,14 +187,15 @@
 
   // ═══ the opened flow ═══
 
-  function buildOpened() {
+  function buildOpened(f) {
     board.innerHTML = `<section class="card fl-open">
         <div class="fl-open-head"></div>
-        <div class="flow-tools fl-tools">${window.FlowTabs.tabs(view)}<span class="fl-zoom">${window.FlowZoom.controls()}</span>
+        <div class="flow-tools fl-tools">${window.FlowTabs.tabs(view, f)}<span class="fl-zoom">${window.FlowZoom.controls()}</span>
           <button type="button" class="help meta-r" aria-label="What the views and marks mean">?</button></div>
         <div class="fl-open-sub"></div>
         <div class="fl-hand" hidden></div>
         <div class="fl-quality" hidden></div>
+        ${f.solo ? '<div class="fl-live" id="flPanelLive" role="tabpanel" aria-labelledby="flTabLive"></div>' : ''}
         <div class="fl-out" id="flPanelOutput" role="tabpanel" aria-labelledby="flTabOutput"></div>
         <div class="fl-explain" id="flPanelExplain" role="tabpanel" aria-labelledby="flTabExplain"></div>
         <div class="fl-stat" id="flPanelStatus" role="tabpanel" aria-labelledby="flTabStatus"></div>
@@ -243,6 +244,7 @@
     if (opened.refused && f.status !== opened.refusedStatus) opened.refused = null
     const h = window.FlowHead.html(f, { tickets, envPill, statusPill, statuses: FLOW_STATUS, asking: opened.asking, refused: opened.refused })
     $('.fl-open', board).dataset.flow = f.id // where a word card finds its flow (term-card.js)
+    $('.fl-open', board).classList.toggle('is-solo', !!f.solo) // the dashboard's own flow: its change controls are hidden (flow-solo.css)
     if (opened.head !== h.head) { $('.fl-open-head', board).innerHTML = h.head; opened.head = h.head }
     if (opened.sub !== h.sub) { $('.fl-open-sub', board).innerHTML = h.sub; opened.sub = h.sub }
     $('.fl-open-sub [data-updated]', board).textContent = h.updated // text only: the minute ticking never redraws the sub
@@ -332,14 +334,16 @@
       opened.built = false
       return
     }
-    if (!opened.built) { buildOpened(); opened.built = true; opened.head = opened.sub = opened.chart = opened.drawn = opened.ro = null; showView() }
+    if (!opened.built) { buildOpened(f); opened.built = true; opened.head = opened.sub = opened.chart = opened.drawn = opened.ro = null; showView() }
     renderReadonly(f)
     renderHead(f)
     window.FlowHand?.fill($('.fl-hand', board), f, { needs: !!window.HumanReview?.needsHand(f.id), readonly: readonly(f) })
-    window.QualityFlow?.fill($('.fl-quality', board), f) // the risk label, the self-check, the second opinion (quality-flow.js)
-    window.Glossary?.autoLearn(f) // its unknown marked words, once (glossary-store.js)
+    // never for a solo walkthrough: both ask the server about the flow, and learning words is a model turn
+    if (!f.solo) window.QualityFlow?.fill($('.fl-quality', board), f) // the risk label, the self-check, the second opinion (quality-flow.js)
+    if (!f.solo) window.Glossary?.autoLearn(f) // its unknown marked words, once (glossary-store.js)
     // Only the shown view draws: a hidden chart would fit to a 0 px width. Output and Status gate their own redraw.
-    if (view === 'output') return window.FlowOutput.fill($('.fl-out', board), f)
+    if (view === 'live') return window.FlowLive.fill($('.fl-live', board), f) // a solo flow's walkthrough (flow-live.js)
+    if (view === 'output') return f.solo ? window.FlowLive.story($('.fl-out', board), f) : window.FlowOutput.fill($('.fl-out', board), f)
     if (view === 'explain') return window.FlowExplainView.fill($('.fl-explain', board), f)
     if (view === 'status') {
       window.FlowStatus.fill($('.fl-stat', board), f)
@@ -378,6 +382,7 @@
     $('.fl-out', board).hidden = view !== 'output'
     $('.fl-explain', board).hidden = view !== 'explain'
     $('.fl-stat', board).hidden = view !== 'status'
+    if ($('.fl-live', board)) $('.fl-live', board).hidden = view !== 'live' // a solo flow only
     const drawer = $('.fl-drawer', board)
     drawer.hidden = view !== 'process' || !drawer.innerHTML
   }
@@ -418,6 +423,8 @@
     if (e.target.closest('[data-ro-restore]')) return void restoreOpened(f)
     // an archived or deleted flow: the views, their tabs and links still work; nothing that would change it does
     if (readonly(f) && e.target.closest('[data-drop], [data-archive], [data-delete], [data-answer], [data-reopen], [data-retry], [data-ask-chat]')) return
+    // a solo walkthrough is the dashboard's to write: Archive and Delete work, nothing else that would change it
+    if (f.solo && e.target.closest('[data-drop], [data-answer], [data-reopen], [data-retry], [data-ask-chat]')) return
     if (e.target.closest('[data-drop]')) {
       if (confirm(`Drop the flow ${f.title}? It moves behind show dropped.`)) post(f.id, 'drop').then(r => r && load())
       return
@@ -453,6 +460,7 @@
   async function onBoardChange(e) {
     const f = flowOf(opened?.id)
     if (!f || readonly(f)) return
+    if (f.solo) return // a solo walkthrough is the dashboard's to write: no status, tick or verify change
     const el = e.target
     let r = null
     if (el.matches('[data-flow-status]')) {
@@ -480,7 +488,7 @@
   }
   function onBoardKey(e) {
     // The tabs: Left and Right move along Output, Status and Process, wrapping (the ARIA tabs pattern).
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest('.fl-tabs [data-view]')) return setView(window.FlowTabs.step(view, e.key === 'ArrowRight' ? 1 : -1), true)
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest('.fl-tabs [data-view]')) return setView(window.FlowTabs.step(view, e.key === 'ArrowRight' ? 1 : -1, flowOf(opened?.id)), true)
     if (e.key !== 'Enter' || e.target.closest('button, input, select, textarea')) return
     if (e.target.closest('.fl-out [data-goto]')) return onBoardClick(e) // a chart box is a link: Enter opens it
     const card = e.target.closest('[data-open]')
@@ -544,6 +552,7 @@
       if (opened?.id !== flowId) return
       if (f) data = { ...data, flows: [...data.flows.filter(x => x.id !== f.id), f] }
     }
+    view = window.FlowTabs.fit(view, flowOf(flowId), { fresh: !as && !nodeId }) // a solo flow opens on Live, and has no Explain
     render()
     if (!opened?.revealed) scrollTo(board) // a revealed node row has been scrolled to already
   }
