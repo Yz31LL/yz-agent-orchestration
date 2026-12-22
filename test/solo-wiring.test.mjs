@@ -23,6 +23,7 @@ test('the server builds the solo watcher from its own readers and starts it', ()
 })
 
 test('the watcher is built before the first request can ask for a status', () => {
+  assert.ok(server.indexOf('const soloWatch = makeSoloWatch({') >= 0, 'the watcher is built at all') // or -1 < anything would pass
   assert.ok(server.indexOf('const soloWatch = makeSoloWatch({') < server.indexOf('async function buildStatus('), 'above buildStatus, which reads it')
 })
 

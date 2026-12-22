@@ -9,9 +9,9 @@
   let on = false
   let last = null // the data of the last poll, to write the head again after a re-route
 
-  // shown: an archived flow open by link sits in the data, but never in the head's count (flow-board.js)
   // what the board's switch shows (flow-solo.js): All, Orchestrated or Solo; the head's numbers follow it
   const picked = d => (window.FlowSolo ? window.FlowSolo.pick(d?.flows, window.FlowSolo.filter.get()) : d?.flows || [])
+  // shown: an archived flow open by link sits in the data, but never in the head's count (flow-board.js)
   const flowsOf = d => window.FlowBoard?.shown(picked(d)) || picked(d)
   // the cards on the board: every flow still on its way along its route (FlowBoard.groups), a done one at Push too
   const live = d => window.FlowBoard.groups(picked(d)).live

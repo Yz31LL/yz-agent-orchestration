@@ -174,7 +174,7 @@
     // The page head says `Flows · N` (flows-page.js), so the board has no title of its own.
     board.innerHTML = `<section class="fl-board">
         <div class="section-head fl-board-head">${window.FlowSolo.switchHtml(which)}${dropped.length ? `<button type="button" class="link fl-dropped-t" data-dropped aria-pressed="${showDropped}" title="Show the dropped flows">Show dropped</button>` : ''}</div>
-        ${groups.join('') || '<p class="small faint fl-none">No open flows. <button type="button" class="help" aria-label="How flows start">?</button></p>'}
+        ${groups.join('') || `<p class="small faint fl-none">${window.FlowSolo.none(which)} <button type="button" class="help" aria-label="How flows start">?</button></p>`}
         ${done.length ? `<div class="fl-group"><h3 class="fl-group-h">Done <span class="faint">· ${done.length}</span></h3><div class="fl-smalls">${done.map(tile).join('')}</div></div>` : ''}
         ${showDropped && dropped.length ? `<div class="fl-group"><h3 class="fl-group-h">Dropped <span class="faint">· ${dropped.length}</span></h3><div class="fl-smalls">${dropped.map(tile).join('')}</div></div>` : ''}
         ${bad.length ? `<p class="small warn">Could not read ${bad.map(b => `${esc(b.id)} (${esc((b.problems || []).join('; '))})`).join(', ')}</p>` : ''}
@@ -405,7 +405,8 @@
     if (!form) return
     e.preventDefault()
     const value = new FormData(form).get('answer').trim()
-    if (value && opened && !readonly(flowOf(opened.id))) answer(opened.id, form.dataset.text, value)
+    // a solo walkthrough takes no answer: its form is hidden (flow-solo.css), and this refuses it too
+    if (value && opened && !readonly(flowOf(opened.id)) && !flowOf(opened.id)?.solo) answer(opened.id, form.dataset.text, value)
   }
   function onBoardClick(e) {
     const t = e.target.closest('[data-ticket]')

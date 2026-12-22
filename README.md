@@ -586,12 +586,13 @@ file per flow in `data/flows/`, written with the `flow` commands below. Top to b
 
 #### Solo walkthroughs
 
-A session that works alone (not the coordinator, not one of your coding agents, not a run the dashboard started
-itself) writes no flow. The dashboard writes one for it: a **solo walkthrough** per ticket or task, built from what
+A session that works alone (not the coordinator, not one of your coding agents, not a headless run, such as the
+ones the dashboard starts itself) writes no flow. The dashboard writes one for it: a **solo walkthrough** per ticket or task, built from what
 the session does and what it says in its own words. No model is called for this.
 
 - **On the board.** The switch at the top picks **All**, **Orchestrated** or **Solo** (remembered in the browser;
-  the number in the page head follows it). Solo walkthroughs sit in one **Solo** column after the agents' columns.
+  the number in the page head follows it). Open walkthroughs sit in one **Solo** column after the agents' columns; a
+  finished one moves under Done.
   A card shows the title, the **Solo** mark, the newest note, a live dot with the latest step (green and breathing
   while the session works, steady green once it has been quiet for five minutes, amber when it waits on you, none
   when idle), and who, with how many steps. It has no route and no progress bar.

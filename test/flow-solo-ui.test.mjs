@@ -248,6 +248,7 @@ test('an opened solo flow draws Live, never asks the server to learn words or sc
     'window.FlowTabs.fit(view, flowOf(flowId), { fresh: !as && !nodeId })',
     "classList.toggle('is-solo', !!f.solo)",
     'if (f.solo) return // a solo walkthrough',
+    'if (value && opened && !readonly(flowOf(opened.id)) && !flowOf(opened.id)?.solo)',
   ]
   for (const line of lines) assert.ok(flows.includes(line), line)
   assert.match(read('flow-solo.css'), /\.fl-open\.is-solo :is\(\[data-answer\]/)
@@ -255,4 +256,36 @@ test('an opened solo flow draws Live, never asks the server to learn words or sc
   const at = name => html.indexOf(`<script src="${name}"></script>`)
   assert.ok(at('flow-solo.js') < at('flow-live.js') && at('flow-live.js') < at('flows.js'))
   assert.ok(JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).checkList.includes('node --check public/flow-live.js'))
+})
+
+// ═══ the fixes of the whole-branch review ═══
+
+test('the Live panel is padded like the Output and Status panels, so the line and its step marks show', () => {
+  assert.match(read('flow-solo.css'), /\.fl-live\s*\{[^}]*padding:\s*16px 24px 24px/)
+})
+
+test('on a Done tile the Solo mark sits beside the title, in one row', () => {
+  assert.match(S.small(soloFlow({ status: 'done' })), /<span class="sl-small-top"><span class="fl-card-title">[^<]*<\/span><span class="fl-chip neutral sl-mark">Solo<\/span><\/span>/)
+  assert.match(read('flow-solo.css'), /\.sl-small-top\s*\{[^}]*display:\s*flex/)
+})
+
+test('text from a transcript or a ticket source is escaped on the card, the tile, the timeline and the story', () => {
+  const H = '<img src=x onerror=alert(1)> "q"'
+  const f = soloFlow({
+    title: H, agent: H,
+    nodes: soloFlow().nodes.map(n => ({ ...n, title: H, ...(n.why ? { why: H } : {}) })),
+    output: { story: [{ id: 's1', who: H, did: H, at: AT }] },
+  })
+  for (const [name, h] of [['card', S.card(f)], ['small', S.small(f)], ['timeline', L.timeline(f)], ['story', L.storyHtml(f)]]) {
+    assert.equal(h.includes('<img'), false, name)
+    assert.ok(h.includes('&lt;img'), name)
+  }
+  assert.match(S.card(f), /data-line="&lt;img src=x onerror=alert\(1\)&gt; &quot;q&quot;"/)
+})
+
+test('an empty board says which filter is on', () => {
+  assert.equal(S.none('all'), 'No open flows.')
+  assert.equal(S.none('orchestrated'), 'No open orchestrated flows.')
+  assert.equal(S.none('solo'), 'No open solo walkthroughs.')
+  assert.ok(read('flows.js').includes('${window.FlowSolo.none(which)} <button type="button" class="help" aria-label="How flows start">?</button>'))
 })

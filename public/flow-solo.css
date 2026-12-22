@@ -10,6 +10,9 @@
 /* ═══ the solo card ═══ */
 .sl-now { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--ink-2); }
 .sl-who { margin: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* a Done tile (.fl-small) is a grid: the title and the Solo mark share ONE row, or the mark would stretch to the tile's width */
+.sl-small-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sl-small-top .fl-card-title { min-width: 0; }
 
 /* The live dot: the colours of the Agents diagram's live states (pipeline.css data-live). Working breathes, quiet is
    the same green held steady, waiting is amber. An idle or finished flow draws no dot at all. */
@@ -20,6 +23,8 @@
 @media (prefers-reduced-motion: reduce) { .sl-dot[data-live="working"] { animation: none; } }
 
 /* ═══ the opened solo flow: the Live tab and the story (flow-live.js) ═══ */
+/* padded like .fl-out and .fl-stat: the step marks sit 20px left of the line, and .fl-open clips what overflows */
+.fl-live { padding: 16px 24px 24px; }
 .sl-sum { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: 13px; color: var(--ink); }
 .sl-line { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line-strong); display: grid; gap: 12px; }
 .sl-step { position: relative; min-width: 0; }

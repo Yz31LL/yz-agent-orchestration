@@ -211,3 +211,10 @@ test('the walkthrough id is encoded into the link', () => {
   assert.match(ctx.window.AgentCards.walkLink({ walkthrough: 'solo a&b' }), /href="#\/flows\?flow=solo%20a%26b"/)
   assert.equal(ctx.window.AgentCards.walkLink({}), '')
 })
+
+test('a hostile walkthrough id stays inside the href, encoded', () => {
+  const h = ctx.window.AgentCards.walkLink({ walkthrough: '"><img src=x onerror=alert(1)>' })
+  assert.match(h, /href="#\/flows\?flow=%22%3E%3Cimg%20src%3Dx%20onerror%3Dalert\(1\)%3E"/)
+  assert.equal(h.includes('<img'), false)
+  assert.equal((h.match(/"/g) || []).length, 6) // class, href and title, each opened and closed once: no quote of the id
+})

@@ -15,6 +15,7 @@
 //   switchHtml(which)      the switch at the top of the board
 //   card(f, { asking })    the card; small(f, { asking }) its tile under Done
 //   column(list, opts)     the board's ONE Solo column, after the agents' columns; '' when it would be empty
+//   none(which)            what an empty board says for that choice
 //   count(f)               its steps, the folded ones included
 //   live(f), dot(f)        the live word in effect (idle once the flow is done) and its dot: green and breathing for
 //                          working, steady green for quiet, amber for waiting, none when idle (flow-solo.css; the
@@ -73,12 +74,17 @@
       `<p class="sl-who">${esc(f.agent)} · ${stepsWord(count(f))}</p>${B.acts(f, asking)}</article>`
   }
 
-  const small = (f, { asking = null } = {}) => `<article class="fl-small" data-open="${esc(f.id)}" tabindex="0"><span class="fl-card-title">${esc(f.title)}</span>${MARK}` +
+  // the title and the mark in ONE row: .fl-small is a grid, and the mark alone would be a row as wide as the tile
+  const small = (f, { asking = null } = {}) => `<article class="fl-small" data-open="${esc(f.id)}" tabindex="0"><span class="sl-small-top"><span class="fl-card-title">${esc(f.title)}</span>${MARK}</span>` +
     `<span class="small">${esc(f.agent)} · ${stepsWord(count(f))} · ${esc(window.Shell.ago(f.updatedAt))}</span>${window.FlowBoard.acts(f, asking)}</article>`
 
   const column = (list, opts) => (list.length
     ? `<div class="fl-group sl-group"><h3 class="fl-group-h">Solo <span class="faint">· ${list.length}</span></h3><div class="fl-cards">${list.map(f => card(f, opts)).join('')}</div></div>`
     : '')
 
-  window.FlowSolo = { FILTERS, filter, pick, switchHtml, card, small, column, count, live, dot, latest }
+  /** What an empty board says, for the filter that is on. */
+  const NONE = { all: 'No open flows.', orchestrated: 'No open orchestrated flows.', solo: 'No open solo walkthroughs.' }
+  const none = which => NONE[which] || NONE.all
+
+  window.FlowSolo = { FILTERS, filter, pick, switchHtml, card, small, column, none, count, live, dot, latest }
 })()
