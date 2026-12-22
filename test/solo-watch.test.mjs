@@ -308,3 +308,31 @@ test('a pass that fails is said once, and the next pass still runs', async () =>
   fail = false
   assert.equal(await w.tick(), 'done')
 })
+
+test('an answer for an older commit does not finish a walkthrough that holds a newer one', async () => {
+  let asked = 0
+  const facts = async (git, tasks) => (asked++, new Map(tasks.map(t => [t.key, { newest: { name: 'fix/flin-1', sha: 'abc1234def0', at: at(3420) }, reached: { followup: false, dev: true, stage: false } }])))
+  const session = rec('s-1', { status: 'busy' })
+  const feeds = { 's-1': [...WORK, ev.commit(3420, 'abc1234')] }
+  const w = watch({ sessions: async () => [session], feeds, facts })
+  await w.tick() // the first pass has no open task to ask git about yet
+  await w.tick() // git is asked now and says abc1234 landed; the session is still on the task
+  assert.equal(asked, 1)
+  assert.equal(solo()[0].status, 'open')
+  // within the minute: the session commits def5678 on the same task and goes idle, so git is not asked again
+  session.status = 'idle'
+  feeds['s-1'] = { events: [...WORK, ev.commit(3420, 'abc1234'), ev.commit(3430, 'def5678')], mtime: STILL }
+  await w.tick()
+  assert.equal(asked, 1)
+  assert.equal(solo()[0].status, 'open')
+})
+
+test('an error inside one session pass is said once, naming the session, however many passes it lasts', async () => {
+  const w = watch({ sessions: [rec('s-1')], feeds: { 's-1': WORK }, tickets: () => ({ get 'FLIN-1'() { throw new Error('bad source') } }) })
+  await w.tick()
+  await w.tick()
+  assert.equal(w.logs.length, 1)
+  assert.match(w.logs[0], /s-1/)
+  assert.match(w.logs[0], /bad source/)
+  assert.deepEqual(solo(), [])
+})

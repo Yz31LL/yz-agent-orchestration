@@ -140,7 +140,7 @@ export function makeSoloWatch({ sessions, scan, waits = () => [], worktrees = as
   let ticking = false
   let points = null // session id -> ISO, read from the file on the first pass
   let open = [] // the open tasks that hold a commit, as of the last pass: what git is asked about
-  let landed = new Map() // task key -> true when its last commit landed
+  let landed = new Map() // task key -> { sha: the last commit git was asked about, ok: true when that one landed }
   let landedAt = 0
   let onNow = new Map() // session id -> the flow it is on now
   const said = new Set() // each failure is said ONCE, and again only after it went away
@@ -180,7 +180,8 @@ export function makeSoloWatch({ sessions, scan, waits = () => [], worktrees = as
     landedAt = at
     try {
       const found = await facts(git, open, Math.min(...open.map(t => t.firstT)), trees)
-      landed = new Map(open.map(t => [t.key, hasLanded(found.get(t.key), t.sha)]))
+      // the sha stays with the answer: it is kept up to a minute, and a commit made since is not what git was asked about
+      landed = new Map(open.map(t => [t.key, { sha: t.sha, ok: hasLanded(found.get(t.key), t.sha) }]))
       said.delete('landed')
     } catch (err) {
       landed = new Map()
@@ -200,9 +201,14 @@ export function makeSoloWatch({ sessions, scan, waits = () => [], worktrees = as
     const ctx = {
       ...treeKeys(trees),
       titleOf: key => (key.startsWith('wt:') ? '' : key.split('+').map(id => titles[id]?.title).find(Boolean) || ''),
-      landed: key => landed.get(key) === true,
+      // landed only for the commit the walkthrough holds NOW (solo-flow.mjs hands over the flow as it stands)
+      landed: (key, flow) => {
+        const a = landed.get(key)
+        return a?.ok === true && a.sha === lastCommit(flow)
+      },
     }
-    const changed = advance({ sessions: solo, stored, trashed: { has: isTrashed }, readPoints: points, now: at, ctx })
+    const onError = (id, err) => say(`steps:${id}`, `solo: the events of session ${id} could not be turned into steps: ${err?.message || err}`)
+    const changed = advance({ sessions: solo, stored, trashed: { has: isTrashed }, readPoints: points, now: at, ctx, onError })
     const after = new Map(stored.map(f => [f.id, f]))
     for (const flow of changed) {
       // A file is at this id that the store did not list as a walkthrough: an older ordinary flow, or one that no

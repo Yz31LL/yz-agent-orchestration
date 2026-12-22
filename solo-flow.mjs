@@ -10,7 +10,7 @@
 //                                    walkthrough is never rebuilt, only extended
 //   fold(flow)                       keep the newest SOLO.maxSteps steps
 //   storyOf(flow)                    the newest notes as the flow's story
-//   advance({ sessions, stored, trashed, readPoints, now, ctx })   one pass: the flows to write
+//   advance({ sessions, stored, trashed, readPoints, now, ctx, onError })   one pass: the flows to write
 //
 // ⚠️ Only solo-watch.mjs writes what this returns. Nothing here reads or writes a file, and nothing calls a model.
 // A step holds a title, times, file paths and the agent's own one-line update: never command output.
@@ -76,7 +76,21 @@ const gitFailed = it => Object.hasOwn(GIT_FAILED, it.type) && Boolean(it.ev?.isE
 const FILES_MAX = 200 // paths one edit step remembers, to count its files across passes
 const STORY_DID = 140 // flow-story.mjs STORY_MAX.did
 const oneLine = s => String(s ?? '').replace(/\s+/g, ' ').trim()
-const firstLine = s => String(s ?? '').trim().split('\n')[0]
+// The harness wraps what it adds to a request in tags whose NAME holds a `-` or `_`: <system-reminder>, <command-name>,
+// <local-command-stdout>, <artifact-content-authored-by-others/>, <ide_selection>. Ordinary HTML a user types (<b>)
+// has no such name and is kept.
+const HARNESS_NAME = '[a-z][a-z0-9]*(?:[-_][a-z0-9]+)+'
+const HARNESS_BLOCK = new RegExp(`<(${HARNESS_NAME})(?:\\s[^>]*)?>[\\s\\S]*?</\\1\\s*>`, 'gi')
+const HARNESS_TAG = new RegExp(`</?${HARNESS_NAME}(?:\\s[^>]*)?/?>`, 'gi')
+
+/**
+ * What the user asked, on one line: the first non-empty line once the harness tags (and what a pair of them holds)
+ * are out. '' for a request that is nothing but such tags: that is no request, and it makes no step and no title.
+ */
+function askText(text) {
+  const rest = String(text ?? '').replace(HARNESS_BLOCK, '').replace(HARNESS_TAG, '')
+  return oneLine(rest.split('\n').find(line => line.trim()) || '')
+}
 
 /** What a step is called, from what it has counted so far. */
 function titleOf(s) {
@@ -152,8 +166,10 @@ export function applyItems(flow, items) {
       continue
     }
     if (it.type === 'brief') {
+      const asked = clip(askText(it.text), SOLO.title)
+      if (!asked) continue // nothing but harness tags (askText): no request, so no step, and the step in progress goes on
       closeSteps(flow)
-      last = newNode(flow, 'note', `You asked: ${clip(oneLine(firstLine(it.text)), SOLO.title) || 'something'}`, { solo: { kind: 'brief', t: it.t, t2: it.t } })
+      last = newNode(flow, 'note', `You asked: ${asked}`, { solo: { kind: 'brief', t: it.t, t2: it.t } })
       continue
     }
     if (!STEP.has(it.type)) continue
@@ -212,8 +228,8 @@ function lastRead(flows, sessionId) {
 }
 
 function newFlow(id, key, session, items, ctx, at) {
-  const brief = items.find(it => it.type === 'brief')
-  const asked = clip(oneLine(firstLine(brief?.text)), SOLO.title)
+  // the first real request: one that is nothing but harness tags (askText) is no title
+  const asked = clip(items.filter(it => it.type === 'brief').map(it => askText(it.text)).find(Boolean) || '', SOLO.title)
   const title = key === 'none' ? asked || 'Untitled work' : oneLine(ctx.titleOf(key)) || (key.startsWith('wt:') ? key.slice(3) : key)
   return {
     id, title, agent: agentOf(session), tickets: ticketsOf(key), status: 'open', why: '', createdAt: at, updatedAt: at, nodes: [],
@@ -302,10 +318,14 @@ function advanceSession(session, flows, { trashed, readPoints, now, ctx }) {
   return current && flows.has(current) ? current : null
 }
 
-/** ctx.landed, where a check that throws counts as not landed: one bad git call must not stop the pass. */
-function landed(ctx, task) {
+/**
+ * ctx.landed, where a check that throws counts as not landed: one bad git call must not stop the pass. It is handed
+ * the flow as it stands NOW, steps of this pass included, so the caller can hold its answer to the flow's last commit
+ * (solo-watch.mjs): an answer about an older commit must not finish a walkthrough that has made a newer one since.
+ */
+function landed(ctx, task, flow) {
   try {
-    return Boolean(ctx.landed(task))
+    return Boolean(ctx.landed(task, flow))
   } catch {
     return false
   }
@@ -314,10 +334,11 @@ function landed(ctx, task) {
 /**
  * One pass. `stored`: the solo flows on disk, without the `derived` field listFlows adds. `trashed`: anything with
  * `has(id)`, true for a flow that waits in the archive (it is not made again). `readPoints`: session id -> the
- * newest time that session was ever read to, kept by the caller so it outlives a deleted flow. Returns only the
+ * newest time that session was ever read to, kept by the caller so it outlives a deleted flow. `onError(sessionId,
+ * err)`: told when one session's pass throws (its changes are dropped, the other sessions go on). Returns only the
  * flows that changed.
  */
-export function advance({ sessions, stored, trashed = new Set(), readPoints = new Map(), now, ctx }) {
+export function advance({ sessions, stored, trashed = new Set(), readPoints = new Map(), now, ctx, onError = () => {} }) {
   const flows = new Map(stored.map(f => [f.id, structuredClone(f)]))
   const before = new Map(stored.map(f => [f.id, JSON.stringify(f)]))
   const on = new Map() // flow id -> what the session on it is doing
@@ -326,8 +347,10 @@ export function advance({ sessions, stored, trashed = new Set(), readPoints = ne
       const id = advanceSession(s, flows, { trashed, readPoints, now, ctx })
       const live = liveOf(s)
       if (id && (live !== 'idle' || !on.has(id))) on.set(id, live)
-    } catch {
-      // one transcript that cannot be read must not stop the others; solo-watch.mjs logs it
+    } catch (err) {
+      // one session that cannot be turned into steps must not stop the others; the caller says it (solo-watch.mjs
+      // logs it once per session)
+      onError(s?.sessionId, err)
     }
   }
   const changed = []
@@ -337,7 +360,7 @@ export function advance({ sessions, stored, trashed = new Set(), readPoints = ne
     // Done once no session is working on it AND its branch landed or 30 minutes passed. A session still on it keeps
     // it open, landed or not (new work reopens a flow). Quiet first: landed is a git check, asked only when needed.
     const quiet = now - ms(flow.solo.lastAt) >= SOLO.idleMs
-    if (live === 'idle' && flow.status !== 'done' && (quiet || landed(ctx, flow.solo.task))) flow.status = 'done'
+    if (live === 'idle' && flow.status !== 'done' && (quiet || landed(ctx, flow.solo.task, flow))) flow.status = 'done'
     if (flow.status === 'done') closeSteps(flow)
     else if (!on.has(flow.id)) closeSteps(flow) // nobody is on it now: nothing is in progress, though it is not done yet
     fold(flow)
