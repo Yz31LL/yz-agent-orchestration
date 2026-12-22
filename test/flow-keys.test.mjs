@@ -72,3 +72,26 @@ test('flow.mjs no longer holds its own copy of the keying', async () => {
   assert.doesNotMatch(src, /^function (classify|explicitKey|keyEvents|resolveBackgroundTests|gitSteps)\b/m)
   assert.match(src, /from '\.\/flow-keys\.mjs'/)
 })
+
+test('a worktree stands for the tickets its branch names, else the ones its folder names', () => {
+  const k = K.treeKeys([{ path: 'C:/repo/.worktrees/login', branch: 'fix/flin-7-login' }, { path: 'C:/repo/.worktrees/flin-9-x', branch: 'chore/tidy' }])
+  assert.deepEqual(k.idsOfTree('login'), ['FLIN-7'])
+  assert.deepEqual(k.idsOfTree('flin-9-x'), ['FLIN-9'])
+  assert.deepEqual(k.idsOfTree('unknown'), [])
+})
+
+test('a branch that names two tickets makes them one task, unless one has a branch of its own', () => {
+  const both = K.treeKeys([{ path: '/r/a', branch: 'feat/flin-1-flin-2' }])
+  assert.equal(both.keyOfId('FLIN-1'), 'FLIN-1+FLIN-2')
+  assert.equal(both.keyOfId('FLIN-2'), 'FLIN-1+FLIN-2')
+  assert.equal(both.keyOfId('FLIN-3'), 'FLIN-3')
+  const own = K.treeKeys([{ path: '/r/a', branch: 'feat/flin-1-flin-2' }, { path: '/r/b', branch: 'fix/flin-1' }])
+  assert.equal(own.keyOfId('FLIN-1'), 'FLIN-1')
+  assert.equal(own.keyOfId('FLIN-2'), 'FLIN-1+FLIN-2')
+})
+
+test('no worktrees is no lookups, not an error', () => {
+  const k = K.treeKeys([])
+  assert.equal(k.keyOfId('FLIN-1'), 'FLIN-1')
+  assert.deepEqual(k.idsOfTree('flin-4-tree'), ['FLIN-4'])
+})
