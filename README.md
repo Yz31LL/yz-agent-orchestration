@@ -94,8 +94,9 @@ Each of these is described in detail below.
 ## What costs money
 
 Reading git and transcripts is free, and so are the Subagents page and the stop check (they read transcripts
-and ask `gh` for pull request states). These features run headless Claude Code
-turns, billed to your Claude account like any other session:
+and ask `gh` for pull request states). Solo walkthroughs are free too: they are made from the session
+transcripts the dashboard already reads, with no model call, on the server or on the page. These features run
+headless Claude Code turns, billed to your Claude account like any other session:
 
 - **The chat** (the Ask drawer, and the per-ticket review, explain and task
   actions that go through it): about $0.45 for the first message of a light chat
@@ -427,7 +428,8 @@ four finished, each a link to its live view with its state, model, time and pull
 the page; read from `GET /api/subagents` every 30 seconds while Home shows) and
 **Messages · N** (who is talking to whom, below). The status chip says when git
 last fetched; its `?` holds how far followup is ahead of dev and how old the
-ticket snapshot is.
+ticket snapshot is. A session working alone that has a solo walkthrough (Flows, below) shows a **Walkthrough**
+link under its card, to the flow of the task it is on now.
 
 ### Flows (#/flows)
 
@@ -581,6 +583,35 @@ file per flow in `data/flows/`, written with the `flow` commands below. Top to b
   by hand on a node after an ask goes to the agent the same way, in the same batch, and so does a
   **Request test steps** from the Output view (one line per flow, with your note). Each delivery
   costs roughly $0.30 and ten seconds.
+
+#### Solo walkthroughs
+
+A session that works alone (not the coordinator, not one of your coding agents, not a run the dashboard started
+itself) writes no flow. The dashboard writes one for it: a **solo walkthrough** per ticket or task, built from what
+the session does and what it says in its own words. No model is called for this.
+
+- **On the board.** The switch at the top picks **All**, **Orchestrated** or **Solo** (remembered in the browser;
+  the number in the page head follows it). Solo walkthroughs sit in one **Solo** column after the agents' columns.
+  A card shows the title, the **Solo** mark, the newest note, a live dot with the latest step (green and breathing
+  while the session works, steady green once it has been quiet for five minutes, amber when it waits on you, none
+  when idle), and who, with how many steps. It has no route and no progress bar.
+- **Opened.** The tabs are **Live**, Output, Status and Process. Live is the walkthrough, the newest step last, and
+  the tab it opens on; a new step scrolls into view unless you scrolled up. A walkthrough keeps its newest 40 steps
+  and counts the older ones as `Earlier: N steps`. Output is the story from the notes. There is no Explain tab: a
+  walkthrough has no route and no QA result.
+- **Finishing.** A walkthrough is done when no session is working on the task and either its last commit has
+  landed, or 30 minutes passed with nothing new. New work on the task opens it again. A session waiting on you
+  keeps it open.
+- **What you can do.** Archive and Delete, as on any flow. Nothing else changes a walkthrough: the dashboard is its
+  only writer, the `flow` commands refuse one, and the page offers no status, Drop, answer or verify for one. The
+  phone cannot change one either, and no words are learned from one, so a walkthrough never starts a paid turn. A
+  deleted walkthrough is not written again while it waits in the flow archive.
+- **How live it is.** The dashboard looks every 20 seconds and the page reads every 15, so a step can show up to
+  about half a minute after it happens. A step for a long call, such as a test run, shows when the call finishes.
+
+The watcher is `solo-watch.mjs` (the timer and the file writes) around `solo-flow.mjs` (the rules). A walkthrough is
+an ordinary flow file with a `solo` field, `data/flows/solo-*.json`; `data/solo-read.json` keeps how far each
+session was read, so a deleted walkthrough is never rebuilt from what was already read.
 
 ### Archive, Delete and the flow archive (#/archive)
 
@@ -1636,6 +1667,7 @@ Still fixed in code, and next on the list to move into `config.json`:
 | Subagents, their state, worktree, tickets and final report | `~/.claude/projects/<folder>/<session>/subagents/agent-<id>.meta.json` and the last 4 MB of `agent-<id>.jsonl`, for live and ended sessions | every poll (15 s on the page, 30 s on Home), each file read once per change |
 | Pull request state on a subagent card | `gh pr view --json` (read only) | at most once a minute per pull request |
 | Flows, asks, evidence | `data/flows/<id>.json`, written by agents with `tools/factory.mjs flow …` | every poll (15 s) |
+| Solo walkthroughs | the same session registry and transcripts as the agent cards, read by `solo-watch.mjs`; kept as `data/flows/solo-*.json`, with `data/solo-read.json` for how far each session was read | every 20 seconds on the server; the page polls every 15 s |
 
 Read only: the only command that writes anything is `git fetch origin`
 (remote-tracking refs). No checkout, stash, reset or commit, and nothing is
