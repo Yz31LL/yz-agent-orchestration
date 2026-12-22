@@ -102,8 +102,8 @@ export function purgeRoute(id) {
 
 /**
  * What a flow route answers for an id (a slug, checked by the caller) that was deleted; null when it was not, or a
- * flow has that id again. `read` (a plain GET of the flow): the flow as stored, with derived, its route and
- * `deletedAt`, so the page opens it read-only. Anything else: 404 `<id> was deleted: it is in the flow archive.`
+ * flow has that id again. `read` (a plain GET of the flow): the flow as stored, with derived, its route (a solo
+ * flow has none) and `deletedAt`, so the page opens it read-only. Anything else: 404 `<id> was deleted: it is in the flow archive.`
  */
 export function trashedFlow(id, read = false) {
   if (!isTrashed(id)) return null

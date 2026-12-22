@@ -9,11 +9,15 @@
 //   POST /api/chat/send                { text }
 //   POST /api/chat/stop
 //   POST /api/chat/new                 { fork?: true }: true starts the next chat from forkFrom, once
-//   GET  /api/flows[?open=1&waiting=1&agent=X&ticket=T&archived=1]   { flows, invalid, counts: { archived, deleted } }:
-//                                      archived flows left out, or with archived=1 only them
+//   GET  /api/flows[?open=1&waiting=1&agent=X&ticket=T&archived=1&solo=1|any]   { flows, invalid, counts: { archived, deleted } }:
+//                                      archived flows left out, or with archived=1 only them; solo walkthroughs (a
+//                                      `solo` field) left out, or with solo=1 only them, with solo=any both
 //   GET  /api/flows/<id>               the flow with `derived` (an archived one too: a direct link keeps working)
 //                                      Both carry each flow's `route` (stored, or inferred: true) and `progress`, its
-//                                      steps' states (flow-route.mjs withRoute), as /api/pipeline and /api/qa do
+//                                      steps' states (flow-route.mjs withRoute), as /api/pipeline and /api/qa do;
+//                                      a solo flow carries no `route` and no `progress`
+//   POST /api/flows/<id>/<action> on a solo flow: any action but archive and delete is 409
+//                                      { error: 'A solo walkthrough is written by the dashboard: it can only be archived or deleted.' }
 //   POST /api/flows/<id>/archive       { archived }; POST /api/flows/<id>/delete { confirm? }: trash-routes.mjs
 //   GET  /api/archive; POST /api/trash/<id>/restore; POST /api/trash/<id>/purge: the flow archive (trash-routes.mjs)
 //   GET /api/flows/<id> on a deleted id: the flow, read-only, with deletedAt; any other flow route on it: 404
@@ -157,7 +161,8 @@ const sameOrigin = (req, port) => !req.headers.origin || originAllowed(req.heade
 const USER_ONLY = new Set(['hand', 'senior-release', 'complete'])
 // A solo walkthrough (a flow with a `solo` field) is the dashboard's to write (solo-watch.mjs). The page may archive
 // and delete it, as on every flow; every other write to one is refused, or the watcher's next pass would undo it.
-const SOLO_LOCKED = 'A solo walkthrough is written by the dashboard: it can only be archived or deleted.'
+// The phone refuses with the same sentence (phone-actions.mjs).
+export const SOLO_LOCKED = 'A solo walkthrough is written by the dashboard: it can only be archived or deleted.'
 const pageOrigin = (req, port) => !!req.headers.origin && originAllowed(req.headers.origin, port)
 
 export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CONFIG.port, fetched, relay, explain = explainTurn, learn = learnTerms, getStatus, settings, pipelineConfig = null, onCompleted = () => {} } = {}) {

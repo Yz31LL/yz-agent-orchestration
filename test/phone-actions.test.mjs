@@ -198,6 +198,26 @@ test('complete refuses an unfinished flow with the desktop sentence, and writes 
   assert.equal((await actions().complete({ flowId: 'a/b' })).status, 400)
 })
 
+// ═══ a solo walkthrough (solo-watch.mjs writes it): the phone changes nothing on one ═══
+
+const SOLO = { task: 'FLIN-1', sessions: { 's-1': { readTo: ago(0.1) } }, lastAt: ago(0.1), folded: 0, seq: 1, live: 'working' }
+
+test('complete, answer and tick refuse a solo walkthrough with the desktop 409 sentence, and its file is unchanged', async () => {
+  // a finished solo flow: complete used to mark it (an ordinary finished flow still is, in the complete test above)
+  put('solo-done', { agent: 'side quest', status: 'done', solo: SOLO })
+  put('solo-ask', { agent: 'side quest', solo: SOLO, nodes: [ask('a1')] })
+  put('solo-hand', { agent: 'side quest', solo: SOLO, hand: { steps: [STEP] } })
+  const tries = [['complete', { flowId: 'solo-done' }], ['answer', { flowId: 'solo-ask', nodeId: 'a1', answer: 'yes' }], ['tick', { flowId: 'solo-hand', step: 'h1', done: true }]]
+  for (const [action, b] of tries) {
+    const before = fs.readFileSync(file(b.flowId), 'utf8')
+    const r = await actions()[action](b)
+    assert.equal(r.status, 409, action)
+    assert.equal(r.body.error, 'A solo walkthrough is written by the dashboard: it can only be archived or deleted.', action)
+    assert.equal(fs.readFileSync(file(b.flowId), 'utf8'), before, action)
+  }
+  assert.deepEqual(calls, [], 'no agent is told anything')
+})
+
 // ═══ the orchestration (phone-orchestration.mjs, tested on its own) ═══
 
 test('orchestration and flow are the read-only builders, with the alerts passed through', async () => {

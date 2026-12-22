@@ -115,6 +115,22 @@ test('POST learn a second time while one runs for the same flow answers busy and
   assert.equal(learned.length, 2, 'once the first is done, a new call runs')
 })
 
+test('POST learn on a solo walkthrough starts no turn and marks nothing seen; the same flow without solo does learn', async () => {
+  G.saveTerm({ term: 'theme token', short: 'Known.', source: 'agent' })
+  const solo = { task: 'FLIN-1', sessions: { 's-1': { readTo: '2026-11-12T09:00:00Z' } }, lastAt: '2026-11-12T09:00:00Z', folded: 0, seq: 1, live: 'working' }
+  fs.writeFileSync(path.join(F.FLOWS_DIR, 'solo-dark.json'), JSON.stringify({ ...fixture('dark-mode'), id: 'solo-dark', agent: 'side quest', solo }))
+  const r = await post('/api/glossary/learn', { flowId: 'solo-dark' })
+  assert.equal(r.status, 200)
+  assert.deepEqual(await r.json(), { learned: [], skipped: [], cost: 0 })
+  assert.equal(learned.length, 0, '[local storage] and [prefers-color-scheme] are unknown, yet no turn ran')
+  assert.deepEqual(G.lookup('theme token').seenIn || [], [], 'a known word is not marked seen in a solo flow')
+  fs.writeFileSync(path.join(F.FLOWS_DIR, 'solo-dark.json'), JSON.stringify({ ...fixture('dark-mode'), id: 'solo-dark', agent: 'side quest' }))
+  assert.equal((await post('/api/glossary/learn', { flowId: 'solo-dark' })).status, 200)
+  assert.equal(learned.length, 1, 'without the solo field the learner runs')
+  assert.deepEqual(G.lookup('theme token').seenIn, ['solo-dark'], 'and the known word is marked seen')
+  fs.rmSync(path.join(F.FLOWS_DIR, 'solo-dark.json'))
+})
+
 test('POST learn is refused: another origin 403, a bad flow id 400, a missing flow 404', async () => {
   assert.equal((await post('/api/glossary/learn', { flowId: 'dark-mode' }, EVIL)).status, 403)
   for (const b of [{}, { flowId: 'Bad Id' }, { flowId: 5 }]) assert.equal((await post('/api/glossary/learn', b)).status, 400, JSON.stringify(b))

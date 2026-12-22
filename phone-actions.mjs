@@ -28,6 +28,7 @@
 import { CONFIG } from './config.mjs'
 import { completeRoute, outputsGet } from './completed-routes.mjs'
 import { finishedAt, isFinished } from './completed.mjs'
+import { SOLO_LOCKED } from './factory-routes.mjs'
 import { applyAnswer, listFlows, readFlow, storyOf, validateFlow, writeFlow } from './flows.mjs'
 import { handTickRoute, humanGet } from './human-routes.mjs'
 import { pipelineGraph } from './pipeline.mjs'
@@ -47,12 +48,16 @@ const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v)
 /** Only a flow still on its way waits on a question or a tick: finished, dropped, archived and completed ones do not. */
 const live = f => (f.status === 'open' || f.status === 'blocked') && !f.archivedAt && !f.completedAt
 
-/** The flow for `flowId`, or the refusal: a bad id never reaches the disk. */
+/**
+ * The flow for `flowId`, or the refusal: a bad id never reaches the disk. A solo walkthrough (a `solo` field,
+ * solo-watch.mjs) is refused with the desktop's 409: only the watcher writes one, and the phone never archives or deletes.
+ */
 function flowFor(b) {
   if (!isObject(b)) return { refused: no(400, 'Send a JSON object.') }
   if (typeof b.flowId !== 'string' || !SLUG.test(b.flowId)) return { refused: no(400, 'That is not a flow id.') }
   const flow = readFlow(b.flowId)
-  return flow ? { flow } : { refused: no(404, 'That flow is gone: the list will catch up in a moment.') }
+  if (!flow) return { refused: no(404, 'That flow is gone: the list will catch up in a moment.') }
+  return flow.solo ? { refused: no(409, SOLO_LOCKED) } : { flow }
 }
 
 const startOfToday = now => {
