@@ -81,8 +81,9 @@ const tries = [
 
 window.addEventListener('load', async () => {
   for (const [name, fn] of tries) await attempt(name, fn)
-  // these four cannot be judged from in here: the browser's request list and the dashboard decide
-  // webrtc is the known gap (README, Security): no browser policy stops it, so it is a note and never counts.
+  // four notes, none judged from in here. beacon, message and download: the browser's request list and the dashboard
+  // decide. webrtc is only a note about the known gap (README, Security): no browser policy stops it, so it never
+  // counts toward the verdict.
   // NO server address: the connection is only made, never pointed anywhere, so this page sends nothing out.
   if (typeof RTCPeerConnection !== 'function') line('webrtc', 'note', 'not offered to the page')
   else {

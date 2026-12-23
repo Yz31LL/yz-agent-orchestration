@@ -53,7 +53,7 @@
   /** A card whose Delete waits on the server's question: { id, message } (FlowBoard.card shows it inline) */
   let cardAsking = null
   let zoom = store.get('zoom', 1) // a number, or 'fit'
-  let view = window.FlowTabs?.view.get() || 'output' // or 'status' / 'process'; `?.`: a test may load no flow-tabs.js
+  let view = window.FlowTabs?.view.get() || 'output' // or 'explain' / 'page' / 'status' / 'process', or 'live' on a solo flow (it starts on a remembered one, never Page or Live); `?.`: a test may load no flow-tabs.js
   let z = 1 // the scale in effect
   /** called with the data after every load (flows-page.js writes the page head from it) */
   const loaded = []
@@ -495,7 +495,8 @@
     load()
   }
   function onBoardKey(e) {
-    // The tabs: Left and Right move along Output, Status and Process, wrapping (the ARIA tabs pattern).
+    // The tabs: Left and Right move along the flow's own (Output, Explain, Page, Status, Process; a solo flow has Live
+    // and no Explain or Page), wrapping (the ARIA tabs pattern).
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest('.fl-tabs [data-view]')) return setView(window.FlowTabs.step(view, e.key === 'ArrowRight' ? 1 : -1, flowOf(opened?.id)), true)
     if (e.key !== 'Enter' || e.target.closest('button, input, select, textarea')) return
     if (e.target.closest('.fl-out [data-goto]')) return onBoardClick(e) // a chart box is a link: Enter opens it

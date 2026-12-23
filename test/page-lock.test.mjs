@@ -69,6 +69,25 @@ test('a frame is answered with a page and with nothing else from the API or the 
   }
 })
 
+test('the edges of the frame rule fail closed, and the forms it lets through reach no data route', () => {
+  const frame = { 'sec-fetch-dest': 'iframe' }
+  // a HEAD tells a frame nothing a GET would not, but only GET is the exception, so it is refused too
+  assert.equal(L.frameRefused('HEAD', '/api/flows/dark-mode/page', frame), true, 'HEAD')
+  for (const p of ['/api/flows/dark-mode/page/', '/api/flows/dark-mode/page/extra', '/api/flows/dark-mode/x/page', '/api/flows/dark-Mode/page', '/api/flows/DARK-MODE/page']) {
+    assert.equal(L.frameRefused('GET', p, frame), true, p)
+  }
+  // server.mjs passes url.pathname, which never holds the query: so a page with a query is the page route. A query
+  // left in the string by mistake is refused, not let through.
+  assert.equal(L.frameRefused('GET', new URL('http://localhost/api/flows/dark-mode/page?v=1&theme=dark').pathname, frame), false)
+  assert.equal(L.frameRefused('GET', '/api/flows/dark-mode/page?v=1', frame), true)
+  // Not under /api/ as the rule reads it, so a frame is let through. Safe: server.mjs routes on the same url.pathname,
+  // and every data route matches its path case for case and undecoded, so neither form reaches one. They end in
+  // publicFile (inside public/ only, a static file at most) or the 404.
+  assert.equal(L.frameRefused('GET', '/API/status', frame), false)
+  assert.equal(new URL('http://localhost/api%2Fstatus').pathname, '/api%2Fstatus', 'the URL parser keeps %2F as it is')
+  assert.equal(L.frameRefused('GET', '/api%2Fstatus', frame), false)
+})
+
 test('server.mjs applies the frame rule before any route, and sends the frame rule on its HTML', () => {
   assert.match(server, /import \{ frameRefused, staticHeaders \} from '\.\/page-lock\.mjs'/)
   const host = server.indexOf('if (!hostAllowed(req.headers.host, PORT))')

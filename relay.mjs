@@ -414,7 +414,7 @@ function stamp(entries, outcome, at) {
 // ═══ The queue ═══
 
 /**
- * makeRelay({ run, now?, delayMs?, present?, waitMs? }) -> { queue, queueStatus, queueRequest, queueQuestion, queueDeleted, queueRework, drop, deliverNow, status, sweep, hold, release, health }.
+ * makeRelay({ run, now?, delayMs?, present?, waitMs? }) -> { queue, queueStatus, queueRequest, queueHandRequest, queuePageRequest, queueQuestion, queueDeleted, queueRework, drop, deliverNow, status, sweep, hold, release, health }.
  * `run(prompt)` resolves { ok, out, err }; it may reject, which counts as a failure.
  */
 export function makeRelay({ run, now = () => new Date().toISOString(), delayMs = DEFAULT_DELAY_MS, present = null, waitMs = DEFAULT_WAIT_MS }) {

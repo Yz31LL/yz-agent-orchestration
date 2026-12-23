@@ -134,6 +134,27 @@ test('a record whose file is gone says so and offers the request', () => {
   assert.equal(/data-page-present|fp-title/.test(html), false)
 })
 
+test('a deleted flow shows no frame and asks nothing: its page is kept, and comes back with a restore', () => {
+  // the route answers 404 for a deleted flow, so a frame or a probe would say the kept file is missing
+  const del = P.model(flow({ page: page(), pageRequestedAt: '2026-12-23T04:02:00.000Z' }, { deletedAt: AT }), { readonly: true })
+  assert.equal(del.page, null)
+  assert.equal(del.src, '')
+  assert.equal(del.key, '')
+  assert.equal(del.request, null)
+  assert.equal(del.canAsk, false)
+  assert.equal(P.frameHtml(del), '')
+  assert.equal(P.stageStep({ key: 'dark|x|light' }, del), 'drop')
+  const html = P.chromeHtml(del, { now: NOW })
+  assert.equal(text(html), 'This flow is deleted; its page comes back if you restore it.')
+  assert.equal(/data-page-present|data-page-request|data-page-form|fp-state/.test(html), false)
+  assert.equal(P.model(flow({ page: page() }, { deletedAt: AT })).canAsk, false, 'even when no readonly is passed')
+  // with no page record it says what a read-only flow with no page says, and nothing of a request
+  const none = P.model(flow({ pageRequestedAt: AT }, { deletedAt: AT }), { readonly: true })
+  assert.equal(none.request, null)
+  assert.equal(text(P.chromeHtml(none, { now: NOW })), text(P.chromeHtml(P.model(flow(), { readonly: true }), { now: NOW })))
+  assert.notEqual(P.chromeSig(del), P.chromeSig(none))
+})
+
 // ═══ loading ═══
 
 test('the frame is loaded once, kept while nothing changes, and never replaced while presenting', () => {
@@ -197,6 +218,14 @@ test('the end of full screen is applied to the root that is presenting, not to t
   assert.equal(/\blive\b/.test(line), false)
 })
 
+test('Cancel puts the focus back on the button that opened the form, not on the page body', () => {
+  // a source check (no DOM here): the Cancel button is inside the form it hides, so the focus must be moved
+  const at = SRC.indexOf("e.target.closest('[data-page-cancel]')")
+  assert.ok(at > 0)
+  const branch = SRC.slice(at, SRC.indexOf('} else return', at))
+  assert.match(branch, /form\.hidden = true\s+root\.querySelector\('\[data-page-request\]'\)\?\.focus\(\)\s*$/)
+})
+
 // ═══ wiring and style ═══
 
 test('the script and the style are linked, and the script is in the syntax check', () => {
@@ -257,4 +286,7 @@ test('flows.js gives an orchestrated flow a Page panel, fills it on show and emp
 
 test('the help of an opened flow says what Page is', () => {
   assert.match(read('flow-head.js'), /<p><b>Page<\/b> is one page written by the agent of the flow/)
+  // not "cannot reach the network": a page can still open a WebRTC connection (README, Security)
+  assert.match(read('flow-head.js'), /It runs inside a locked frame: it cannot read the dashboard, and loads nothing from the web\./)
+  assert.equal(read('flow-head.js').includes('reach the network'), false)
 })

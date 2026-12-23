@@ -71,6 +71,7 @@ test('GET page answers the file with the six lock headers, word for word', async
   assert.equal(r.status, 200)
   for (const [name, value] of Object.entries(PAGE_HEADERS)) assert.equal(r.headers.get(name), value, name)
   assert.equal(r.headers.get('access-control-allow-origin'), null, 'no other site may read a page')
+  assert.deepEqual([...r.headers.keys()].filter(k => !['connection', 'content-length', 'date', 'keep-alive', 'transfer-encoding'].includes(k)).sort(), Object.keys(PAGE_HEADERS).sort(), 'the six and only the transport: no header of the dashboard (its frame rule, a JSON type) waters the lock down')
   assert.equal(await r.text(), HTML)
 })
 
@@ -85,9 +86,19 @@ test('a HEAD of the page says whether it is there, with the same lock', async ()
   paged('paged')
   const r = await get('/api/flows/paged/page', { method: 'HEAD' })
   assert.equal(r.status, 200)
-  assert.equal(r.headers.get('content-security-policy'), PAGE_HEADERS['content-security-policy'])
+  for (const [name, value] of Object.entries(PAGE_HEADERS)) assert.equal(r.headers.get(name), value, name)
   paged('nofile', { file: false })
   assert.equal((await get('/api/flows/nofile/page', { method: 'HEAD' })).status, 404)
+})
+
+test('only a GET or a HEAD reads the page: any other method gets what an unknown route gets', async () => {
+  paged('paged')
+  for (const method of ['PUT', 'DELETE', 'OPTIONS', 'PATCH']) {
+    const r = await get('/api/flows/paged/page', { method })
+    assert.equal(r.status, 404, method) // the fall-through of this server, as server.mjs's own last line answers
+    assert.equal(r.headers.get('content-security-policy'), null, `${method}: not the page's answer`)
+    assert.equal(await r.text(), 'not found', method)
+  }
 })
 
 test('404 as JSON: no such flow, no page record, the file missing, a solo walkthrough, a deleted flow; 400 on a bad id', async () => {

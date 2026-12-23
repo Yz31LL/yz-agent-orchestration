@@ -5,7 +5,7 @@
 //   validatePage(output)              the record `output.page` and the request stamps, one problem line each
 //   pageFile / checkPageFile          the file's path (slug rule, held inside the folder); what is wrong with a
 //                                     file an agent wants stored
-//   storePage / readPage / removePage written with atomic-write.mjs writeAtomic, like every other data file
+//   storePage / readPage / removePage the file in, out and gone; storePage writes with atomic-write.mjs writeAtomic
 //   webAddresses(text)                the addresses in a page that will not load, for the command's warning
 //   pageRequestText(flow, note, …)    the one line the relay sends the flow's agent
 //

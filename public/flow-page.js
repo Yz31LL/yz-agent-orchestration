@@ -36,9 +36,13 @@
   function model(f, { theme = 'light', readonly = false } = {}) {
     const out = f?.output || {}
     const p = out.page
-    const page = p && typeof p === 'object' && typeof p.title === 'string' && time(p.at) !== null
+    const record = p && typeof p === 'object' && typeof p.title === 'string' && time(p.at) !== null
       ? { title: p.title, by: typeof p.by === 'string' ? p.by : '', at: p.at, bytes: Number(p.bytes) || 0 }
       : null
+    // A deleted flow (opened from the flow archive): the route answers 404 for it, so a frame would show an error and
+    // the probe would call the kept file missing. No frame, no request: its file comes back with a restore.
+    const deleted = !!f?.deletedAt
+    const page = deleted ? null : record
     const mode = theme === 'dark' ? 'dark' : 'light'
     return {
       id: f.id,
@@ -47,8 +51,9 @@
       // v: only so the browser asks again after a new page is written. theme: the page reads it from its own address.
       src: page ? `/api/flows/${encodeURIComponent(f.id)}/page?v=${encodeURIComponent(page.at)}&theme=${mode}` : '',
       key: page ? `${f.id}|${page.at}|${mode}` : '',
-      request: request(out, page),
-      canAsk: !readonly,
+      request: deleted ? null : request(out, page),
+      canAsk: !readonly && !deleted,
+      kept: deleted && !!record, // a deleted flow's page, kept in data/pages/ for a restore
     }
   }
 
@@ -96,7 +101,9 @@
     const said = stateHtml(m.request, m.agent, now)
     const form = m.canAsk ? FORM : ''
     if (!m.page || missing) {
-      const line = missing
+      const line = m.kept
+        ? '<p class="fp-none">This flow is deleted; its page comes back if you restore it.</p>'
+        : missing
         ? '<p class="fp-none warn">The page file of this flow is missing.</p>'
         : `<p class="fp-none">This flow has no page yet.${m.canAsk ? ' Its agent writes one when you ask: a diagram, a deck, a board, whatever fits the work.' : ''}</p>`
       const ask = m.canAsk ? '<p class="fp-acts"><button type="button" class="primary" data-page-request aria-expanded="false">Request a page</button></p>' : ''
@@ -109,7 +116,7 @@
   }
 
   const chromeSig = (m, { missing = false } = {}) =>
-    JSON.stringify([m.page, m.request && [m.request.state, m.request.again, m.request.at, m.request.why], m.canAsk, m.agent, !!missing])
+    JSON.stringify([m.page, m.request && [m.request.state, m.request.again, m.request.at, m.request.why], m.canAsk, m.agent, !!missing, !!m.kept])
 
   // ═══ fill ═══
 
@@ -265,8 +272,11 @@
       if (e.target.closest('[data-page-request]')) {
         form.hidden = !form.hidden
         if (!form.hidden) form.elements.note.focus()
-      } else if (e.target.closest('[data-page-cancel]')) form.hidden = true
-      else return
+      } else if (e.target.closest('[data-page-cancel]')) {
+        // Cancel sits inside the form it hides: the focus goes back to the button that opened it, not to the page body
+        form.hidden = true
+        root.querySelector('[data-page-request]')?.focus()
+      } else return
       sync(root)
     })
     root.addEventListener('submit', e => {

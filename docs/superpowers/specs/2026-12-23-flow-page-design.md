@@ -199,6 +199,8 @@ is not changed.
 
 - A browser cannot fully stop script from causing a DNS lookup or a peer connection attempt. The promise is: a
   page cannot call the dashboard, and cannot load or post over the web by the normal routes.
+- A page can send out, through a peer connection, what it holds and anything typed into it. Never type a PIN, a
+  password or a token into a page.
 - A page can burn CPU while its tab is open. Leaving the tab removes the frame and stops it.
 - A page can show misleading text inside its own frame. It cannot draw outside it; section 3 says how the tab
   marks where the page ends.

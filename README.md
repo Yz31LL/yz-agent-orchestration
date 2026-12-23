@@ -184,8 +184,8 @@ rail adds up what these turns cost.
   a frame. What this does not promise: the page can still say anything in its own space, so read it as you would
   read the agent, and it can use your processor while its tab is open. Leave the tab and it is gone. One known gap:
   a page can still open a WebRTC connection, which no browser policy stops today. Through it a page could send out
-  only what the page itself holds, plus the fact that it was opened and from which network address; it still cannot
-  read anything of the dashboard.
+  what the page itself holds and anything you type into it, plus the fact that it was opened and from which network
+  address; so never type a PIN, a password or a token into a page. It still cannot read anything of the dashboard.
 
 ## Configuration
 
@@ -609,7 +609,7 @@ when you ask, and a solo walkthrough has no Page tab.
 - The agent writes ONE self-contained HTML file (1 MB at most; styles, script and pictures inside it; no web
   addresses) and stores it with `flow page` (below). A new page replaces the old one.
 - The page runs in a locked frame: it cannot read the dashboard or call its routes, and loads and sends nothing by
-  the usual ways; one known gap, WebRTC, is in Security.
+  the usual ways; one known gap, WebRTC, is in Security. Never type a PIN, a password or a token into a page.
 - **Present** shows the page full screen; Esc leaves (or Close, when the browser refuses full screen and the page
   fills the window instead). **Ask for a new one** sends the request again with your note.
 - The page is told the dashboard's theme, light or dark, and loads again when you switch.

@@ -157,9 +157,10 @@ export function restoreFromTrash(id, { remove: rm = remove } = {}) {
 }
 
 /**
- * Delete for good: the flow's evidence folder FIRST, then the entry, so a removal that fails (a file held open)
- * leaves the entry and the next try starts again. Safe when either is missing. ⚠️ The evidence is left alone
- * when a live flow has that id again: those screenshots are the new flow's. `remove` is for tests only.
+ * Delete for good: the flow's evidence folder and its page file (data/pages/) FIRST, then the entry, so a removal
+ * that fails (a file held open) leaves the entry and the next try starts again. Safe when any is missing. ⚠️ The
+ * evidence and the page are left alone when a live flow has that id again: they are the new flow's. `remove` is
+ * for tests only.
  */
 export function purge(id, { remove: rm = remove } = {}) {
   slug(id)

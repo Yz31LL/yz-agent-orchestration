@@ -134,7 +134,7 @@ function json(res, status, body) {
 /** Send a glossary-routes.mjs handler's { status, body }. */
 const send = (res, { status, body }) => json(res, status, body)
 /** Send a page-routes.mjs answer as it stands: its own headers (the page lock), its own bytes. */
-const raw = (res, { status, headers, body }) => res.writeHead(status, headers).end(body)
+const sendPage = (res, { status, headers, body }) => res.writeHead(status, headers).end(body)
 
 async function body(req) {
   let raw = ''
@@ -209,7 +209,7 @@ export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CO
     if (action === 'drop' && post) return changeFlow(res, id, f => ((f.status = 'dropped'), f)), true
     if (action === 'deliver' && post) return await deliver(res, id, await body(req), relay), true
     if (action === 'request-tests' && post) return requestTests(res, id, await body(req), relay), true
-    if (action === 'page' && !post) return raw(res, pageGet(id)), true // a flow's page, in its lock headers (page-routes.mjs)
+    if (action === 'page' && (req.method === 'GET' || req.method === 'HEAD')) return sendPage(res, pageGet(id)), true // a flow's page, in its lock headers (page-routes.mjs)
     if (action === 'request-page' && post) return send(res, pageRequestRoute(id, await body(req), relay)), true
     if (post && USER_ONLY.has(action) && !pageOrigin(req, port)) return json(res, 403, { error: 'The user does this, only from the dashboard page.' }), true
     if (action === 'hand' && post) return send(res, handTickRoute(id, await body(req))), true
