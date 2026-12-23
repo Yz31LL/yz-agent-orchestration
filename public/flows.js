@@ -198,6 +198,7 @@
         ${f.solo ? '<div class="fl-live" id="flPanelLive" role="tabpanel" aria-labelledby="flTabLive"></div>' : ''}
         <div class="fl-out" id="flPanelOutput" role="tabpanel" aria-labelledby="flTabOutput"></div>
         <div class="fl-explain" id="flPanelExplain" role="tabpanel" aria-labelledby="flTabExplain"></div>
+        ${f.solo ? '' : '<div class="fl-page" id="flPanelPage" role="tabpanel" aria-labelledby="flTabPage"></div>'}
         <div class="fl-stat" id="flPanelStatus" role="tabpanel" aria-labelledby="flTabStatus"></div>
         <div class="fl-scroll" id="flPanelProcess" role="tabpanel" aria-labelledby="flTabProcess"></div>
         <div class="fl-drawer" hidden></div>
@@ -345,6 +346,7 @@
     if (view === 'live') return window.FlowLive.fill($('.fl-live', board), f) // a solo flow's walkthrough (flow-live.js)
     if (view === 'output') return f.solo ? window.FlowLive.story($('.fl-out', board), f) : window.FlowOutput.fill($('.fl-out', board), f)
     if (view === 'explain') return window.FlowExplainView.fill($('.fl-explain', board), f)
+    if (view === 'page') return window.FlowPage.fill($('.fl-page', board), f, { readonly: readonly(f) })
     if (view === 'status') {
       window.FlowStatus.fill($('.fl-stat', board), f)
       return window.FlowStatus.revealOnce($('.fl-stat', board), opened) // a link to a node: its row, once
@@ -383,6 +385,11 @@
     $('.fl-explain', board).hidden = view !== 'explain'
     $('.fl-stat', board).hidden = view !== 'status'
     if ($('.fl-live', board)) $('.fl-live', board).hidden = view !== 'live' // a solo flow only
+    const page = $('.fl-page', board) // not on a solo flow
+    if (page) {
+      page.hidden = view !== 'page'
+      if (view !== 'page') window.FlowPage?.leave(page) // the frame goes with the tab: a deck must not keep running unseen
+    }
     const drawer = $('.fl-drawer', board)
     drawer.hidden = view !== 'process' || !drawer.innerHTML
   }

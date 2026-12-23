@@ -180,3 +180,47 @@ test('the style uses tokens only, and keeps the frame inside a visible edge', ()
   assert.match(css, /\.fp-stage \{[^}]*border: 1px solid var\(--line-strong\)/)
   assert.match(css, /\.fp-frame \{[^}]*border: 0/)
 })
+
+// ═══ the tab on a flow (flow-tabs.js, flows.js, flow-head.js) ═══
+
+load(['flow-tabs.js'])
+const Tabs = window.FlowTabs
+const solo = { id: 'solo-flin-289', solo: { task: 'FLIN-289' } }
+const names = h => [...h.matchAll(/data-view="(\w+)"/g)].map(m => m[1])
+
+test('an orchestrated flow has the tabs Output, Explain, Page, Status and Process; a solo walkthrough has no Page', () => {
+  assert.deepEqual(names(Tabs.tabs('output', flow())), ['output', 'explain', 'page', 'status', 'process'])
+  assert.deepEqual(names(Tabs.tabs('output')), ['output', 'explain', 'page', 'status', 'process'])
+  assert.deepEqual(names(Tabs.tabs('live', solo)), ['live', 'output', 'status', 'process'])
+  assert.ok(Tabs.tabs('page', flow()).includes('id="flTabPage" aria-controls="flPanelPage" aria-selected="true" tabindex="0" data-view="page">Page<'))
+})
+
+test('Page is never the remembered tab', () => {
+  memory.clear()
+  Tabs.view.set('page')
+  assert.equal(memory.has('flows.view'), false)
+  Tabs.view.set('status')
+  Tabs.view.set('page')
+  assert.equal(Tabs.view.get(), 'status')
+  memory.set('flows.view', '"page"') // written by hand, or by a build that once kept it
+  assert.equal(Tabs.view.get(), 'output')
+})
+
+test('the arrow keys reach Page, and a flow without the tab never opens on it', () => {
+  assert.equal(Tabs.step('explain', 1, flow()), 'page')
+  assert.equal(Tabs.step('status', -1, flow()), 'page')
+  assert.equal(Tabs.step('output', 1, solo), 'status')
+  assert.equal(Tabs.fit('page', flow()), 'page')
+  assert.equal(Tabs.fit('page', solo), 'live')
+})
+
+test('flows.js gives an orchestrated flow a Page panel, fills it on show and empties it when the tab is left', () => {
+  const src = read('flows.js')
+  assert.ok(src.includes(`\${f.solo ? '' : '<div class="fl-page" id="flPanelPage" role="tabpanel" aria-labelledby="flTabPage"></div>'}`))
+  assert.ok(src.includes(`if (view === 'page') return window.FlowPage.fill($('.fl-page', board), f, { readonly: readonly(f) })`))
+  assert.ok(src.includes(`if (view !== 'page') window.FlowPage?.leave(page)`))
+})
+
+test('the help of an opened flow says what Page is', () => {
+  assert.match(read('flow-head.js'), /<p><b>Page<\/b> is one page written by the agent of the flow/)
+})

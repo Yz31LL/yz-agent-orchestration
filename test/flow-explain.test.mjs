@@ -246,10 +246,10 @@ test('Retry posts to the rework route, JSON, the way the page posts everywhere',
 
 // ═══ the tab ═══
 
-test('the tabs are Output, Explain, Status, Process; Explain is remembered like the others', () => {
+test('the tabs are Output, Explain, Page, Status, Process; Explain is remembered like the others', () => {
   const T = window.FlowTabs
   assert.deepEqual([...T.tabs('explain').matchAll(/data-view="([a-z]+)">([A-Za-z]+)</g)].map(m => [m[1], m[2]]),
-    [['output', 'Output'], ['explain', 'Explain'], ['status', 'Status'], ['process', 'Process']])
+    [['output', 'Output'], ['explain', 'Explain'], ['page', 'Page'], ['status', 'Status'], ['process', 'Process']])
   T.view.set('explain')
   assert.equal(T.view.get(), 'explain')
   T.view.set('output')
