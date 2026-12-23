@@ -1,6 +1,6 @@
 # All projects: one view of every project, and a read-only path down to an agent's steps
 
-Date: 2026-12-23. Status: design approved in chat, not built.
+Date: 2026-12-23. Status: design approved in chat; Part 1 and Part 2 built (what changed is at the end).
 
 ## The problem
 
@@ -300,15 +300,19 @@ This keeps the phone's standing rule (it shows written words, never results) and
 | A project is removed while its page is open | `This project is no longer in the list`, with a link to All projects |
 | A flow or a session is not found | `Not found in this project`, with a link back to the project |
 | A session closed | Its steps stay, marked `session ended` |
-| A step's line can no longer be found in the file | `This step can no longer be read` under the step |
+| A step's line can no longer be found in the file | `This step can no longer be read` under the step (the route answers 410) |
 | `raw` is asked from the phone or another machine | Refused; the button is not drawn there |
+| No worktree name is known (the watched project's folder is not a git repository, or git fails to list its worktrees) | `The steps cannot be read right now.` on every agent's page |
 
 ## 8. Load
 
 - Summaries ride the existing 10 second tick; the page and the phone read the kept answer.
 - `lastMove` is a stat per live session. No transcript is read for a card except the one scan that gives the
   latest step, which reads only the bytes added since the last scan (`scanTranscript`).
-- Steps are scanned only while a level 3b page asks, and a scan is dropped 2 minutes after the last ask.
+- A session file is scanned for the zoom path only while a page asks: a level 2 page (each agent's latest step), a
+  level 3b page, or the phone's project and steps views. The scan is the ONE cached scan per session file that the
+  cards, the Agents page and solo walkthroughs share, and it is kept until the server restarts (changed while
+  planning Part 2: dropping it would re-read the whole file and restart the step numbers under an open page).
 - Cost: at most one recount a minute per project, one project at a time.
 
 ## 9. Testing
@@ -344,3 +348,30 @@ README.
 - Watching more than one project (solo walkthroughs, the relay and self-repair stay with the watched project).
 - Projects on another machine.
 - Settings for the 30 minutes, the 200 steps or the 256 KB: constants until a need shows.
+
+## Part 2 as built: what changed from this design
+
+Decided while planning and building Part 2 (2026-12-23). Each is a deliberate difference from the text above.
+
+1. **A step scan is not dropped after 2 minutes.** See section 8.
+2. **Status codes.** A raw line that can no longer be read answers 410; a flow or a session that is not in the
+   project answers 404 with `Not found in this project.`; a project that is not in the list answers 404 with
+   `This project is no longer in the list.`
+3. **A card's latest line reads like a step** (`Ran: git status`, `Read: server.mjs`), on the PC and on the phone,
+   where Part 1 wrote the tool's name and its description.
+4. **A session that has ended** is found by the project's folder match, the way the Agents page finds one, and
+   never when its id is a live session of another project.
+5. **The phone** asks for steps at its summary pace, shows them newest first, keeps the newest 200 and has no
+   Load earlier. Its one-project view lists open flows only, with a count of those finished in the last 7 days; a
+   flow has no page of its own there.
+6. **A flow's agent links to its steps** only when a live session of the project has exactly that name (letter
+   case aside).
+7. **The zoom pages are drawn inside the All projects section**: the rail stays on All projects, and the address
+   is `#/projects/<id>[/flow/<flow id> | /agent/<session id>]`.
+8. **The watched project has Open the full page instead of Switch to this project** on its zoom pages (section 4,
+   level 2, said both).
+9. **A raw line is asked for only when Show raw is pressed**, and it is dropped from the page again when its box
+   is folded or the page is left: unfolding it asks the PC again.
+10. **The steps need the watched project's worktree names.** They are read with the same scan as the Agents page,
+    which takes the worktree names of the watched project's repository; with none (no git repository, or git
+    failing), every agent's page says `The steps cannot be read right now.` (section 7).

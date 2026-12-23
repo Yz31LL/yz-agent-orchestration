@@ -4132,7 +4132,7 @@ Decided while planning and building Part 2 (2026-12-23). Each is a deliberate di
    is `#/projects/<id>[/flow/<flow id> | /agent/<session id>]`.
 ```
 
-- [ ] **Step 4 (controller): The whole suite and the syntax check**
+- [x] **Step 4 (controller): The whole suite and the syntax check**
 
 Run: `node --test --test-reporter=tap test/*.test.mjs 2>&1 | grep -E "^not ok|^# (pass|fail)"`
 Expected: `# fail 0`, and a pass count above the 4456 of Part 1.
@@ -4140,7 +4140,7 @@ Expected: `# fail 0`, and a pass count above the 4456 of Part 1.
 Run: `node tools/check.mjs`
 Expected: `379 files checked.`
 
-- [ ] **Step 5 (controller): A look in the browser, on its own server**
+- [x] **Step 5 (controller): A look in the browser, on its own server**
 
 Never on ports 4317 or 4318. The worktree's `config.json` already says port 4319, phone off, no collections.
 
@@ -4158,7 +4158,56 @@ Never on ports 4317 or 4318. The worktree's `config.json` already says port 4319
 
 The phone's two views cannot be opened here (phone access is off on the test server): they are covered by `test/phone-zoom.test.mjs` and `test/phone-zoom-ui.test.mjs`, and are for the user to try on the real phone.
 
-- [ ] **Step 6 (controller): Record the results here, and commit**
+- [x] **Step 6 (controller): Record the results here, and commit**
 
 Write the pass count, the file count and what Step 5 showed (and anything it could not show) below this step. Commit `README.md docs/superpowers/specs/2026-12-23-all-projects-design.md docs/superpowers/plans/2026-12-23-all-projects-part-2.md` with the subject
 `Describe looking inside a project, and record what changed from the design`.
+
+## Checks, as run
+
+Run on 2026-12-23 from this worktree at `73b8721` plus the README and design changes of this task.
+
+**The suite and the syntax check**
+
+- The whole suite: 4556 pass, 0 fail.
+- `node tools/check.mjs`: 379 files checked.
+
+**The browser check**
+
+Its own server on port 4319, started twice with made-up data in a scratch folder; the dashboard on port 4317 was not touched. Two projects: Alpha (the primary one, whose config points at a real folder with three live sessions) and Beta, named `Beta <two>`, with four made-up flows (one with an open question, one blocked, one finished today, one solo) and a git folder of its own. The first run watched Alpha and looked at Beta. The second run watched Beta and looked at Alpha, so the agents, steps and raw line of a project that is NOT watched were read too. Chromium through Playwright.
+
+- **All projects.** A card's name is a link to `#/projects/<id>` for both projects. The name `Beta <two>` is drawn as text.
+- **The project page.** The crumbs lead back, the rail stays on All projects, and the header shows the project's name. It lists the agents (three live sessions for Alpha, `No agent online.` for Beta) and the flows, open first and then `Finished in the last 7 days`. The project that is not watched has Switch to this project; the watched one has Open the full page.
+- **One flow.** Its steps, questions and note, read only: no input, no tick, nothing to press but the crumbs and Switch. A flow title holding `<b>` is drawn as text.
+- **One agent.** The steps come oldest first, as said, action and message lines; an action shows the first line of its result, and a failed one is marked `failed`. New steps arrived without a reload (115, then 117, then 119 while the session worked). A session whose kept steps do not reach its start says `Earlier steps are not kept.`
+- **Load earlier.** No live session had more than 200 kept steps, so the button never showed by itself. It was shown by shortening ONLY the first page of one agent to its newest 20 steps inside the browser; the read for the earlier page was the real server's. Pressing it with the keyboard put 99 older steps above, in order and with no step twice, the step that was first stayed in view, and the button gave way to `Earlier steps are not kept.`
+- **Show raw.** It unfolds `The call` and `Its result` (or `The line` for words) as indented text with no markup inside, the button says Hide raw and keeps the focus, and folding it empties the box. An unfolded line stayed open over two refreshes and was gone from the page after leaving it. A cut line (over 256 KB) was not met in the real data: the tests cover it.
+- **Wrong addresses.** `#/projects/nope` and `#/projects/NOPE!` say `This project is no longer in the list.` with a link to All projects. A wrong agent or flow id says `Not found in this project.` with a link back to the project.
+- **Back and Forward** in the browser move between the levels.
+- **Keyboard.** Tab reaches the crumbs, the button of the bar, each agent or each Show raw in order; every stop shows the focus ring; no element has a tab order of its own.
+- **Widths and themes.** At 1280 px and at 390 px, in light and in dark, the project, flow and agent pages have no sideways scroll, and the text keeps the theme's own ink and muted colours.
+- **The console** showed only the refused reads that the wrong addresses cause (404), and the reads refused while the test server was stopped between the two runs.
+
+**The routes**
+
+- `/api/lens/<id>/raw` with a Host that is not this PC (`evil.example`, with and without the port, and the tailnet address) answers 403; so does `/steps` with such a Host, at the server's own door. From this PC it answers 200.
+- POST, PUT and DELETE on all five addresses answer 405. HEAD answers 200.
+- A session of Alpha asked through Beta answers 404, for steps and for the raw line. A step number that is not kept answers 410. Ids with `../` in them answer 404.
+- `steps?before=50` answers the steps below 50, oldest first.
+- The test server listened on 127.0.0.1:4319 only. No phone listener was opened.
+
+**Nothing was written into a project that was only looked at**
+
+- Run 1 (Beta looked at): the listing of `projects/beta` and `git status` of its folder were the same before and after, and no flow file changed.
+- Run 2 (Alpha looked at): no file under its `flows` folder changed, and `git status` of its real folder was the same before and after.
+- The watched project wrote its usual files into the scratch folder in each run (a solo walkthrough for a live session, the token index, the relay marking a made-up answer as not delivered). That is the dashboard watching a project, not the lens.
+
+**Found by this check**
+
+- The page header keeps the name of the last project when an address is wrong or a read fails (it said `Alpha` over `This project is no longer in the list.`). Already on the list for the final fix.
+
+**Not checked**
+
+- The phone's two views (Look inside, See the steps). Phone access stays off on the test server. `test/phone-zoom.test.mjs` and `test/phone-zoom-ui.test.mjs` pass, but nobody has seen them on a real phone.
+- A screen reader.
+- Load earlier with a real session of more than 200 kept steps, and a raw line that is really cut.
