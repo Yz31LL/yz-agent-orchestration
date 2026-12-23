@@ -238,8 +238,10 @@ body.drawer-open .pl-panel { right: var(--drawer-w); }
 .fs-name { flex: 1; font-weight: 500; }
 .fs-step.s-upcoming .fs-name, .fs-step.s-skipped .fs-name { color: var(--muted); }
 .fs-note { font: 11.5px var(--mono); color: var(--muted); }
-.fs-done { width: 19px; height: 19px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; flex: none; }
-.fs-done svg { width: 11px; height: 11px; fill: none; stroke: var(--surface); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+/* the tick is sized only inside a step: a flow status pill is `fl-status fs-done` (flows.js statusPill), and a bare
+   .fs-done made that pill a 19px circle */
+.fs-step .fs-done { width: 19px; height: 19px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; flex: none; }
+.fs-step .fs-done svg { width: 11px; height: 11px; fill: none; stroke: var(--surface); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
 .fs-spin, .fs-wait, .fs-stop { width: 19px; height: 19px; flex: none; fill: none; }
 .fs-spin circle { stroke: var(--line-dim); stroke-width: 1.6; }
 .fs-spin path { stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; }

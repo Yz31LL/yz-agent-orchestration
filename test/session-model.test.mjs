@@ -50,3 +50,13 @@ test('two overlapping scans of one file read each appended line once', async () 
   assert.equal(a.lines, 5)
   assert.deepEqual(a.feed.events.map(e => e.text), ['note 1', 'note 2', 'note 3', 'note 4', 'note 5'])
 })
+
+test('a summary of the earlier conversation is not something the user said', async () => {
+  // The harness stores the summary it writes when a long session runs out of room as a `user` record. Nobody typed it.
+  const file = path.join(TMP, 'summary.jsonl')
+  const said = (text, extra = {}) => line({ type: 'user', timestamp: '2026-12-22T04:00:00.000Z', message: { content: text }, ...extra })
+  const summary = said('This session is being continued from a previous conversation. FLIN-274 was delivered.', { isCompactSummary: true, isVisibleInTranscriptOnly: true })
+  fs.writeFileSync(file, [summary, said('pull main and restart the dashboard')].join('\n') + '\n')
+  const { feed } = await scanTranscript(file, '', null)
+  assert.deepEqual(feed.events.filter(e => e.kind === 'user').map(e => e.text), ['pull main and restart the dashboard'])
+})

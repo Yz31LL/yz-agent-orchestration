@@ -217,3 +217,13 @@ test('pipeline.css: the icon tile at the design size, colour tokens only in the 
   assert.match(block, /\.fs-tile svg \{[^}]*width: 18px; height: 18px;[^}]*stroke-width: 1\.7/)
   assert.doesNotMatch(block.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i)
 })
+
+test('pipeline.css: the done tick is sized only inside a step, never the status pill of a flow', () => {
+  // Regression: a flow status pill is `fl-status fs-done` (flows.js statusPill). A bare `.fs-done` rule made the
+  // "done" pill a 19px circle on every finished flow.
+  const css = read('pipeline.css').replace(/\/\*[\s\S]*?\*\//g, '')
+  assert.match(css, /\.fs-step \.fs-done \{[^}]*width: 19px; height: 19px;/)
+  assert.match(css, /\.fs-step \.fs-done svg \{[^}]*width: 11px/)
+  assert.doesNotMatch(css, /(^|[},])\s*\.fs-done\b/m)
+  assert.match(S.html(atStatus('working')), /<li class="fs-step s-done"[^>]*>(?:<span class="fs-line"[^>]*><\/span>)?<span class="fs-done"/, 'the tick is drawn inside a step')
+})
