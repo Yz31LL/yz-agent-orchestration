@@ -1022,7 +1022,55 @@ Pipeline tokens already keeps.
 The scorecard's own time needs the project's pipeline, which is only built for the watched project, so the two can
 differ by a flow for a project that is not watched.
 
-Zooming into a project, down to one agent's steps, is the next part and is not built yet.
+**Look inside a project without switching.** A card's name is a link. It opens that project on this same page,
+whether it is the watched one or not, and nothing is switched or restarted:
+
+- **The project** (`#/projects/<id>`): its agents (working or idle, waiting on you, the latest action) and its
+  flows, open first, then the ones finished in the last 7 days. At most 50 flows are listed; the rest are counted.
+- **One flow** (`#/projects/<id>/flow/<flow id>`): its steps, its questions and what it recorded, read only. To
+  answer a question or change the flow, use **Switch to this project**, which is on every one of these pages (for
+  the watched project, **Open the full page** goes to its Agents page instead).
+- **One agent** (`#/projects/<id>/agent/<session id>`): its steps, oldest first, 200 at a time with **Load
+  earlier**: what it said, what you asked, the messages it got from other agents, and each action as one line
+  (`Ran: git status`, `Read: server.mjs`) with the first line of its result under it (marked `failed` when it
+  failed). New steps arrive every 5 seconds. A session that has closed keeps its steps, marked `session ended`.
+- **The raw line** behind a step (**Show raw**): the exact line of the session file, and of its result, as
+  Claude Code wrote it, shown as indented JSON. A line longer than 256 KB is cut, says so, and is shown as it is,
+  not indented (a cut line is no longer whole JSON).
+
+**What these pages cannot do, on purpose.** They read and never write: there is no answer box, no tick, no
+archive. The lens they read through has no write function (a test fails if one is added).
+
+**A raw line can hold a secret** (a token an agent printed, the contents of a file it read). It is read only when
+you press Show raw, and it is dropped from the page again when you fold it or leave the page: unfolding it asks
+the PC again. It is never stored by the dashboard, it is served only to a browser on this PC (`localhost` or
+`127.0.0.1`), and the phone has no way to ask for one. A secret can show without Show raw too: in the first line
+of a result under a step, in what an agent said, in what you asked and in a message from another agent. The words,
+your requests and the messages (never a result) also go to the phone, cut to 1,000 characters (Phone access,
+below).
+
+**Limits to know.** The dashboard keeps the newest 500 steps of a session, from the last 4 MB of its file: older
+steps are not shown, and once **Load earlier** has reached the oldest step kept, the top of the page says
+`Earlier steps are not kept.` A step whose line has moved because the file was rewritten says
+`This step can no longer be read.` when you press Show raw. **The list can start again.** When the dashboard's
+server restarts, or a session file is read afresh because it got shorter, the steps are numbered anew; when more
+steps changed between two reads than one page of 200 holds, some would be missing. In each case the agent's page
+(and the phone's) empties its list and reads the newest steps again at its next read, so a gap or two mixed
+numberings do not stay on the page. Two narrow cases can show one for a moment: **Load earlier** pressed in the
+seconds between a restart and the page's next read puts steps of the new numbering above the old ones until that
+read (at most 5 seconds), and on the phone, after such a burst, one or two of the oldest lines shown can have
+steps missing between them and the rest. Show raw on a step drawn before the numbering changed says
+`This step can no longer be read.`: the PC checks that the page's numbers are still its own before it reads a
+line, so it never shows another step's line. A card's latest line now reads like a step
+(`Ran: npm test`). The steps are read with the worktree names of the watched project's repository, so when that
+folder is not a git repository, or git cannot list its worktrees at that moment, every agent's page says
+`The steps cannot be read right now.` An agent named on a flow links to its steps only when a live session of that
+project has exactly that name (letter case aside).
+
+Routes, all GET and HEAD only: `/api/lens/<project id>/flows`, `/flow?id=`, `/agents`,
+`/steps?session=&since=&before=` and `/raw?session=&seq=&epoch=`. The steps answer carries an `epoch` (it changes
+whenever the numbering can change) and `reset` (more changed since `since` than one page holds); `/raw` with an
+epoch that is not the current one answers 410 before any line is read.
 
 ### Tickets (#/tickets)
 
@@ -2358,12 +2406,27 @@ through the answer relay's short paid turn on your PC, a few cents each (`phone`
 **Every project on the phone.** The **Projects** tab shows the same cards as the All projects page: each added
 project's state, its agents, its latest action, what got done and what it cost, then the folders the PC only
 noticed, under **Also running on this PC** (`GET /phone/api/projects`, read only, phone-projects.mjs). It is cut
-for a small screen on the PC before it is sent, and three things never reach the phone: a noticed folder's path, a
-command's result, and any raw line of a session. The latest action is its short label only: what the agent ran or
-opened (`Bash npm test`), so it can name a file or a command, cut to 80 characters. Beside it is the time it
-happened (`14:01` today, a date such as `22 Dec` on another day), not how long ago. At most 20 projects and 20
-folders are shown; a last line says how many more are on the PC. There is nothing to press: no
-Switch (it would restart the PC's server) and no Add as project.
+for a small screen on the PC before it is sent, and three things never reach the phone: a noticed folder's path
+(its card has only its name), a command's result, and any raw line of a session. The latest action is its short
+label only (`Ran: npm test`). A label is the first line of a command (or its description), a file's name, a search
+or listing pattern with the folder searched, a subagent's task or who a message went to, so anything typed into a
+command or a search, a token or a folder's full path included, can appear in it (cut to 80 characters). Beside it
+is the time it happened (`14:01` today, a date such as `22 Dec` on another day), not how long ago. At most 20
+projects and 20 folders are shown; a last line says how many more are on the PC. The one thing to press is
+**Look inside** (below): there is no Switch (it would restart the PC's server) and no Add as project.
+
+**Look inside on the phone.** Each card has **Look inside**. It shows that project's agents and its open flows, with
+how many finished in the last 7 days (`GET /phone/api/project?id=`), and **See the steps** on an agent shows what
+that agent said and did, newest first (`GET /phone/api/steps?project=&session=&since=`). Both are read only and
+refresh with the rest of the tab; **Back to all projects** reads the list again at once. The state line under the
+project's name is worked out from what was just read (only a quiet **Stuck**, which needs the time of the last move,
+still comes from the card). The finished count is of the 50 flows the PC lists, open ones first, so with many open
+flows it can be lower than the real number. An action is its short label only (`Ran: git status`); an agent's words,
+your requests and messages from other agents are cut to 1,000 characters. A label is the first line of a command (or
+its description), a file's name, a search or listing pattern with the folder searched, a subagent's task or who a
+message went to, so anything typed into a command or a search, a token included, can appear in it (cut to 80
+characters). The result of an action and the raw line behind it are never sent to the phone, and the phone has no
+address that could ask for either. At most 20 agents, 20 flows and the newest 200 steps; the rest is on the PC.
 
 **Reading a pull request on the phone.** A tap on an open pull request (the Agents tab list, or a flow sheet)
 opens it in a sheet on the phone: its title, `repo #number`, Open or Draft, the branch going into the base, who

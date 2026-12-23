@@ -7,6 +7,10 @@
 //   orchestration, flow   read: the pipeline's boxes with the agents' states, the flows standing at each, the alerts
 //             and the open pull requests; one flow's sheet (phone-orchestration.mjs). Nothing written.
 //   projects  read: every project on the PC at once, trimmed (phone-projects.mjs). Nothing written.
+//   project, steps   read: ONE project (its agents and open flows) and one agent's steps in PHONE FORM: the agent's
+//             words, and each action as a short label. Read through the lens (lens-zoom-routes.mjs), which cannot
+//             write. ⚠️ Never a result, never a raw line: the steps are built with lens-steps.mjs phoneStep and
+//             picked again in phone-projects.mjs, and `zoom` is handed three reads by name, never the raw one.
 //   answer    answer ONE open question: flows.mjs applyAnswer, then relay.queue, exactly as the desktop's
 //             POST /api/flows/<id>/answer does. STRICTER than the desktop: an ask that already has an answer is
 //             refused (the phone never changes or reopens an answer), and so is a flow that is not open or blocked.
@@ -18,7 +22,7 @@
 //             as `prReader`): title, checks, review, description, files with their changes, conversation. Nothing written.
 //   talk, talkSend   read the thread with Master (the same for every signed-in phone) and what a message costs
 //             (phone-cost.mjs), send a message (phone-talk.mjs).
-// NOT here, on purpose: delete, archive, drop, status, settings, rules, config, Finish without Senior, pull-request
+// NOT here, on purpose: the raw line behind a step, a result, Switch to a project, delete, archive, drop, status, settings, rules, config, Finish without Senior, pull-request
 // Send, merge, approve, review or comment on a pull request, Generate, Request test steps, Ask for steps, the chat. A phone that is lost while signed in can do only
 // what is above until the session expires or the desktop signs it out.
 //
@@ -31,15 +35,20 @@ import { completeRoute, outputsGet } from './completed-routes.mjs'
 import { finishedAt, isFinished } from './completed.mjs'
 import { applyAnswer, listFlows, readFlow, SOLO_LOCKED, storyOf, validateFlow, writeFlow } from './flows.mjs'
 import { handTickRoute, humanGet } from './human-routes.mjs'
+import { phoneStep } from './lens-steps.mjs'
 import { pipelineGraph } from './pipeline.mjs'
 import { phoneCost } from './phone-cost.mjs'
 import { makeOrchestration } from './phone-orchestration.mjs'
-import { phoneProjects } from './phone-projects.mjs'
+import { phoneProject, phoneProjects, phoneSteps } from './phone-projects.mjs'
+import { PROJECT_ID } from './project-store.mjs'
 import { TALK_MAX } from './phone-talk.mjs'
 
-export const ACTIONS = Object.freeze(['summary', 'orchestration', 'projects', 'flow', 'pr', 'answer', 'tick', 'complete', 'talk', 'talkSend'])
+export const ACTIONS = Object.freeze(['summary', 'orchestration', 'projects', 'project', 'steps', 'flow', 'pr', 'answer', 'tick', 'complete', 'talk', 'talkSend'])
 const SLUG = /^[a-z0-9-]{1,80}$/
 const NODE = /^[A-Za-z0-9_-]{1,40}$/
+const SESSION = /^[A-Za-z0-9_-]{1,100}$/
+const GONE_PROJECT = 'That project is no longer on the PC.'
+const GONE_AGENT = 'That agent is not in this project any more.'
 const STORY_LINES = 8
 export const COST_NOTE = 'Your answer reaches the agent through a short paid turn on your PC: a few cents each.'
 
@@ -73,7 +82,7 @@ export const AGENTS_WAIT_MS = 3000
 /** No reader given: every pull request is not on the list. */
 const NO_READER = { read: async () => no(404, 'That pull request is not on the list.') }
 
-export function makePhoneActions({ relay, talk, getStatus, alerts = async () => null, prs = () => [], projects = () => null, prReader = NO_READER, config = CONFIG, now = Date.now, agentsWaitMs = AGENTS_WAIT_MS, cost = phoneCost }) {
+export function makePhoneActions({ relay, talk, getStatus, alerts = async () => null, prs = () => [], projects = () => null, zoom = null, prReader = NO_READER, config = CONFIG, now = Date.now, agentsWaitMs = AGENTS_WAIT_MS, cost = phoneCost }) {
   const orch = makeOrchestration({ getStatus, alerts, prs, config, now, agentsWaitMs })
   // the agents themselves are on the Agents tab (orchestration): the summary no longer waits for the status build
   async function summary() {
@@ -165,5 +174,40 @@ export function makePhoneActions({ relay, talk, getStatus, alerts = async () => 
     }
     return ok(phoneProjects(answer))
   }
-  return { summary, orchestration: () => orch.orchestration(), projects: projectsGet, flow: b => orch.flow(b), pr: b => prReader.read(b), answer, tick, complete, talk: talkGet, talkSend }
+
+  // ONE project, then one agent's steps (phone-projects.mjs phoneProject, phoneSteps). The ids are checked HERE
+  // before the lens is asked, and the lens checks them again. With no `zoom` (a test, or a server built without
+  // it) every project is gone.
+  async function projectGet(b) {
+    const id = isObject(b) ? b.id : null
+    if (typeof id !== 'string' || !PROJECT_ID.test(id)) return no(400, 'That is not a project id.')
+    if (!zoom) return no(404, GONE_PROJECT)
+    try {
+      const flows = await zoom.flows(id)
+      if (!flows) return no(404, GONE_PROJECT)
+      const view = phoneProject(flows, await zoom.agents(id))
+      return view ? ok(view) : no(404, GONE_PROJECT)
+    } catch {
+      return no(500, 'That project could not be read.')
+    }
+  }
+
+  async function stepsGet(b) {
+    const o = isObject(b) ? b : {}
+    if (typeof o.project !== 'string' || !PROJECT_ID.test(o.project)) return no(400, 'That is not a project id.')
+    if (typeof o.session !== 'string' || !SESSION.test(o.session)) return no(400, 'That is not an agent.')
+    // the cursor of the last read, as the address gave it: digits, or the newest page
+    const since = typeof o.since === 'string' && /^\d{1,15}$/.test(o.since) ? Number(o.since) : 0
+    if (!zoom) return no(404, GONE_PROJECT)
+    try {
+      // ⚠️ make: phoneStep. The steps are BUILT in phone form (a label, never a result). No `before`: no Load earlier.
+      const got = await zoom.steps(o.project, o.session, { since, make: phoneStep })
+      if (!got) return no(404, GONE_PROJECT)
+      if (!got.found) return no(404, GONE_AGENT)
+      return ok(phoneSteps(got))
+    } catch {
+      return no(500, 'Those steps could not be read.')
+    }
+  }
+  return { summary, orchestration: () => orch.orchestration(), projects: projectsGet, project: projectGet, steps: stepsGet, flow: b => orch.flow(b), pr: b => prReader.read(b), answer, tick, complete, talk: talkGet, talkSend }
 }

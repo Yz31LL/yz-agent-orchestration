@@ -12,10 +12,12 @@
 // config.json that does not parse, this PC off the network it was set up on) and opens again when the block is good
 // again, such as when the PC is back on that network.
 //
-//   startPhone({ getStatus, relay, run, sessions, transcriptFile, alerts?, prs?, gh? }, { reader?, configFile?, every? })   { door, stop() }
+//   startPhone({ getStatus, relay, run, sessions, transcriptFile, alerts?, prs?, zoom?, gh? }, { reader?, configFile?, every? })   { door, stop() }
 //   alerts: Predict and warn's own answer (predict-routes.mjs route.alerts), for the Agents tab's alert lines
 //   prs:    the desktop's Pull requests list (prlist-store.mjs snapshot().items), for the Agents tab's open pull
 //           requests: the SAME list the fog block shows, so the phone adds no gh read of its own for the list
+//   zoom:   three reads of ONE project through the lens (lens-zoom-routes.mjs flows, agents, steps), for the phone's
+//           look inside a project. ⚠️ server.mjs names the three: the route's raw read is never handed over
 //   gh:     server.mjs's GitHub runner, for ONE thing: reading a pull request that list holds when the phone opens it
 //           (phone-pr.mjs: gh pr view and gh pr diff, read only, cached a minute, two at a time at most)
 
@@ -62,7 +64,7 @@ export function watchRemote({ reader = remoteNow, auth = makeAuthStore(), every 
 /** The coordinator's session, live or pinned, by its session name (config coordinator). */
 const coordinatorOf = async sessions => (await sessions()).find(s => s.name === CONFIG.coordinator) || null
 
-export function startPhone({ getStatus, relay, run, sessions, transcriptFile, alerts = async () => null, prs = () => [], projects = () => null, gh = async () => ({ ok: false, out: '' }) }, { reader = remoteNow, configFile = CONFIG_FILE, every = CHECK_MS } = {}) {
+export function startPhone({ getStatus, relay, run, sessions, transcriptFile, alerts = async () => null, prs = () => [], projects = () => null, zoom = null, gh = async () => ({ ok: false, out: '' }) }, { reader = remoteNow, configFile = CONFIG_FILE, every = CHECK_MS } = {}) {
   const auth = makeAuthStore()
   const watcher = watchRemote({ reader, auth, every })
   const talk = makeTalk({
@@ -81,7 +83,7 @@ export function startPhone({ getStatus, relay, run, sessions, transcriptFile, al
   const lost = talk.sweep()
   if (lost) console.log(`phone: ${lost} message(s) to ${CONFIG.coordinatorLabel} were on their way when the dashboard stopped; the phone shows them as not sent`)
   const prReader = makePrReader({ gh, prs })
-  const actions = makePhoneActions({ relay, talk, getStatus, alerts, prs, projects, prReader })
+  const actions = makePhoneActions({ relay, talk, getStatus, alerts, prs, projects, zoom, prReader })
   let door = null
   // 3 lockouts in 24 hours (phone-auth.mjs ESCALATE): phone access OFF in config.json, the same write as Turn phone access off
   const onEscalate = () => {

@@ -13,6 +13,8 @@
 //   (phone-state.js backoffMs), and the next answer that is not a 429 puts it back: a refused phone slows down
 //   instead of hammering. ⚠️ A chain of timeouts, never a fixed interval, so each wait is worked out afresh.
 // - The Projects tab (phone-projects.js) is read only: every project on the PC at once, polled with the summary.
+//   Look inside (phone-zoom.js) opens one project, then one agent's steps, in that same tab and at that same pace;
+//   a tap on any tab, the Projects tab included, closes it. Still read only.
 // - A redraw keeps what the user is typing (every [data-draft] field) and where the focus is, so a poll never eats
 //   an answer half written.
 // - The chat's live half (reading the thread, the pill, Send, Try again) is public/phone-chat-live.js, made once here
@@ -30,7 +32,7 @@
 //   page's load event and starts then, or says the page did not load completely: never a blank page, never a throw
 //   on a missing object (QA, 2026-11-26: one of 40 quick reloads showed an empty body).
 ;(function boot(retry = false) {
-  const NEEDS = ['PhoneState', 'PhoneText', 'PhoneChat', 'PhoneView', 'PhoneAgents', 'PhoneProjects', 'PhoneComposer', 'PhoneChatLive', 'PhonePr', 'PhonePrLive']
+  const NEEDS = ['PhoneState', 'PhoneText', 'PhoneChat', 'PhoneView', 'PhoneAgents', 'PhoneProjects', 'PhoneZoom', 'PhoneComposer', 'PhoneChatLive', 'PhonePr', 'PhonePrLive']
   if (NEEDS.some(name => !window[name])) {
     const el = window.document?.getElementById?.('app')
     if (retry && el) el.innerHTML = '<p class="ph-muted ph-boot" role="status">The page did not load completely. Reload it to try again.</p>'
@@ -52,7 +54,7 @@
 
   const first = S.routeOf(window.location.hash)
   const st = {
-    signedIn: false, csrf: '', tab: first.tab, summary: null, orch: null, projects: null, sheet: null, pr: null, options: null, thread: null, notice: '', pill: false,
+    signedIn: false, csrf: '', tab: first.tab, summary: null, orch: null, projects: null, zoom: null, sheet: null, pr: null, options: null, thread: null, notice: '', pill: false,
     signIn: { status: '', busy: false }, ui: { status: {}, busy: {}, confirm: null, talkDraft: '', prLinks: 'here' }, limited: 0,
   }
   let timers = []
@@ -81,7 +83,7 @@
 
   function signedOut(why) {
     stop()
-    Object.assign(st, { signedIn: false, csrf: '', summary: null, orch: null, projects: null, sheet: null, pr: null, options: null, thread: null, pill: false })
+    Object.assign(st, { signedIn: false, csrf: '', summary: null, orch: null, projects: null, zoom: null, sheet: null, pr: null, options: null, thread: null, pill: false })
     st.signIn = { status: why || '', busy: false }
     draw()
   }
@@ -99,6 +101,8 @@
   }
 
   async function loadProjects() {
+    // looking inside one project (phone-zoom.js): THAT is what is on screen, so that is what is read again
+    if (zoom.isOpen()) return zoom.load()
     const r = await call('GET', '/phone/api/projects')
     if (r.status === 200) st.projects = r.json
     draw()
@@ -205,7 +209,7 @@
       const body = st.tab === 'needs' ? V.needs(st.summary, st.ui)
         : st.tab === 'outputs' ? V.outputs(st.summary, st.ui)
         : st.tab === 'talk' ? V.talk(st.thread, st.ui)
-        : st.tab === 'projects' ? window.PhoneProjects.view(st.projects, Date.now())
+        : st.tab === 'projects' ? (st.zoom ? window.PhoneZoom.view(st.zoom, st.projects, Date.now()) : window.PhoneProjects.view(st.projects, Date.now()))
         : A.view(st.orch, st.summary, Date.now(), st.ui)
       root.innerHTML = '<div class="ph-app">' +
         `<header class="ph-top"><span class="ph-brand">${V.esc(V.tabTitle(st.tab, label))}</span><span class="ph-notice" role="status">${V.esc(st.notice)}</span>` +
@@ -232,6 +236,7 @@
   const say = (key, text) => { st.ui.status[key] = text; draw() }
   const chat = window.PhoneChatLive.make({ root, st, call, draw, say, offline: OFFLINE })
   const pr = window.PhonePrLive.make({ root, st, call, draw, offline: OFFLINE, openFlow: id => openSheet(id), hashOfTab: () => S.hashOf(st.tab) })
+  const zoom = window.PhoneZoom.make({ root, st, call, draw, offline: OFFLINE, reloadList: () => loadProjects() })
 
   // ═══ actions ═══
 
@@ -295,7 +300,7 @@
 
   function go(tab) {
     st.tab = tab
-    st.sheet = st.pr = st.options = null
+    st.sheet = st.pr = st.options = st.zoom = null
     st.ui.confirm = null
     chat.reset()
     window.history?.replaceState?.(null, '', S.hashOf(tab))
@@ -338,6 +343,7 @@
       return
     }
     if (pr.onClick(t)) return // the pull request sheet, the gear and Options (phone-pr-live.js)
+    if (zoom.onClick(t)) return // Look inside, See the steps and Back (phone-zoom.js)
     if (t.closest('[data-ph-sheet-close]')) return closeSheet()
     const tab = t.closest('[data-ph-tab]')
     if (tab) return go(tab.getAttribute('data-ph-tab'))

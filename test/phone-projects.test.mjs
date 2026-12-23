@@ -87,7 +87,8 @@ test('the projects action answers the trimmed snapshot, and is in the list of ac
   assert.deepEqual((await thrown.projects()).body.projects, [])
 })
 
-test('the phone reads projects at ONE address, with GET, and has no raw line route', () => {
+test('the phone reads projects at ONE address, one project and an agent steps at one each, with GET, and has no raw line route', () => {
   assert.equal(P.API['GET /phone/api/projects'], 'projects')
-  assert.deepEqual(Object.keys(P.API).filter(k => /project|raw|lens|steps/.test(k)), ['GET /phone/api/projects'])
+  assert.deepEqual(Object.keys(P.API).filter(k => /project|raw|lens|steps/.test(k)), ['GET /phone/api/projects', 'GET /phone/api/project', 'GET /phone/api/steps'])
+  assert.deepEqual(Object.keys(P.API).filter(k => /raw|lens/.test(k)), [])
 })

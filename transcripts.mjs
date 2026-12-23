@@ -100,16 +100,24 @@ const clip = (s, n) => {
 // ─── incremental reader ───────────────────────────────────────────────────────
 
 const scans = new Map() // file -> scan
+let scansMade = 0 // every scan made since the server started has its own id (scanIdOf)
 
 function newScan() {
   return {
+    // `id`: a scan numbers its feed steps from 1, so a scan made again (the file shrank) reuses the numbers of the
+    // one it replaced for other lines. The id tells them apart: the zoom pages carry it in their epoch
+    // (lens-zoom-routes.mjs) and start their list again when it changes.
+    id: ++scansMade,
     offset: 0, // bytes read so far
     rest: Buffer.alloc(0),
     lines: 0,
     feedFrom: 0, // byte position the feed starts at
     worktrees: new Map(), // name -> line number of last mention
     tickets: new Map(),
-    feed: { events: [], seq: 0, byToolId: new Map() },
+    // `where`: an event's seq -> the position of the line it was built from, and of its result line (lineOf).
+    // `line`: the position of the line being handled right now, set by handleLine around noteFeed.
+    // ⚠️ IN MEMORY ONLY and never on an event: every answer built from feed.events stays exactly as it was.
+    feed: { events: [], seq: 0, byToolId: new Map(), where: new Map(), line: null },
     mtime: null,
     model: null, // the model of the newest reply read (the agent window warns when the planner or Security is not on Opus)
   }
@@ -155,7 +163,7 @@ async function readNew(file, ownCwd, knownTrees) {
     while ((nl = buf.indexOf(10, start)) !== -1) {
       const lineStartPos = base + start
       scan.lines++
-      handleLine(buf.toString('utf8', start, nl), scan, ownCwd, knownTrees, lineStartPos >= scan.feedFrom)
+      handleLine(buf.toString('utf8', start, nl), scan, ownCwd, knownTrees, lineStartPos >= scan.feedFrom, { pos: lineStartPos, len: nl - start })
       start = nl + 1
     }
     pending = buf.subarray(start)
@@ -166,7 +174,7 @@ async function readNew(file, ownCwd, knownTrees) {
   return scan
 }
 
-function handleLine(line, scan, ownCwd, knownTrees, inFeed) {
+function handleLine(line, scan, ownCwd, knownTrees, inFeed, at = null) {
   if (!line.startsWith('{')) return
   // Outside the feed window only worktree and ticket mentions matter, so skip
   // the JSON parse for the many lines that cannot hold one.
@@ -180,7 +188,13 @@ function handleLine(line, scan, ownCwd, knownTrees, inFeed) {
   noteMentions(rec, scan, ownCwd, knownTrees)
   // the model the session really runs on: its newest reply says (a <synthetic> one is the CLI's own, not a model)
   if (rec.type === 'assistant' && typeof rec.message?.model === 'string' && /^[a-z]/i.test(rec.message.model)) scan.model = rec.message.model
-  if (inFeed) noteFeed(rec, scan.feed)
+  if (!inFeed) return
+  scan.feed.line = at // every event this line makes is placed at it (pushEvent), and a result it carries too (noteFeed)
+  try {
+    noteFeed(rec, scan.feed)
+  } finally {
+    scan.feed.line = null
+  }
 }
 
 function noteMentions(rec, scan, ownCwd, knownTrees) {
@@ -207,9 +221,11 @@ function pushEvent(feed, ev) {
   ev.seq = ++feed.seq
   ev.upd = ev.seq
   feed.events.push(ev)
+  if (feed.line) feed.where.set(ev.seq, { call: feed.line, result: null })
   if (feed.events.length > FEED_MAX_EVENTS) {
     const dropped = feed.events.shift()
     if (dropped.toolId) feed.byToolId.delete(dropped.toolId)
+    feed.where.delete(dropped.seq)
   }
 }
 
@@ -375,6 +391,8 @@ function noteFeed(rec, feed) {
       ev.isError = Boolean(c.is_error)
       ev.doneAt = t
       ev.upd = ++feed.seq
+      const placed = feed.where.get(ev.seq)
+      if (placed && feed.line) placed.result = feed.line
     } else if (c?.type === 'text') {
       userText(c.text)
     }
@@ -405,6 +423,22 @@ export function conversationsOf(scan, self, nameOf) {
 export function feedSince(scan, since, limit = 200) {
   const out = scan.feed.events.filter(e => e.upd > since)
   return { events: out.slice(-limit), cursor: scan.feed.seq }
+}
+
+/**
+ * Where the session file holds the line a feed event was built from, and the line of its result when one arrived:
+ * { call: { pos, len }, result: { pos, len } | null }, in bytes, the newline not counted. null when the feed no
+ * longer keeps the event. A COPY, so a caller cannot move a kept position. Read by lens-raw.mjs readLine, which
+ * checks that those bytes are still one whole JSON line before it shows them.
+ */
+export function lineOf(scan, seq) {
+  const w = scan?.feed?.where?.get(seq)
+  return w ? { call: { ...w.call }, result: w.result ? { ...w.result } : null } : null
+}
+
+/** The id of a scan (see newScan): the same over every read of it, another for every scan made. null for no scan. */
+export function scanIdOf(scan) {
+  return Number.isSafeInteger(scan?.id) ? scan.id : null
 }
 
 // ─── state ────────────────────────────────────────────────────────────────────

@@ -66,6 +66,7 @@ import { group } from './orchestration-detect.mjs'
 import { DETECT_FILE } from './detect-store.mjs'
 // every project at once (lens-routes.mjs): a read-only card per project, built on its own 10 second tick
 import { collect, makeAllProjectsRoute, scanWith } from './lens-routes.mjs'
+import { makeLensZoomRoute } from './lens-zoom-routes.mjs'
 import { makeLensCost } from './lens-cost.mjs'
 import { CONFIG_JSON, CURRENT_PROJECT, effectiveStore, projectRaw, readProjects } from './project-store.mjs'
 import { makeInsightServer } from './insight-wiring.mjs'
@@ -84,6 +85,8 @@ import {
   feedSince,
   idsInBranch,
   idsInText,
+  lineOf,
+  scanIdOf,
   ticketPrefixes,
   listSubagents,
   newestKeys,
@@ -1022,6 +1025,23 @@ const allProjectsRoute = makeAllProjectsRoute({
     })
   },
 })
+/**
+ * One project, read only (lens-zoom-routes.mjs): its flows, its agents, an agent's steps and the raw line behind a
+ * step, for the zoom pages of All projects. Each read builds a lens from lensWorld() as it is now.
+ * ⚠️ scanner: the REAL worktree names, listed once per read, for the reason the round above gives: scanTranscript
+ * keeps ONE cached scan per file, shared with the Agents page and solo walkthroughs. With no name listed, scanWith
+ * answers null and the page says the steps cannot be read right now.
+ * ended: a session that has closed is found the way the Agents page finds one (subagents.mjs sessionFile), by the
+ * project's own folder match; a project with no match finds none.
+ */
+const lensZoomRoute = makeLensZoomRoute({
+  world: lensWorld,
+  port: PORT,
+  where: lineOf,
+  scanId: scanIdOf,
+  scanner: async () => scanWith(new Set((await listWorktrees()).map(w => path.basename(w.path))), scanTranscript),
+  ended: (p, sessionId) => (p.match ? sessionFile({ claudeDirs: CLAUDE_DIRS, match: p.match, sessionId }) : null),
+})
 /** Predict and warn (predict-routes.mjs): alerts, estimates and per flow tokens, on Pipeline tokens' own index. No model runs. */
 const predictRoute = makePredictRoute({ index: tokenRoute.index, names: async () => new Map((await liveSessions()).map(s => [s.sessionId, s.name])), live: async () => new Map((await liveSessions()).filter(s => !s.pinned).map(s => [s.sessionId, s.name])), labelOf, riskOf: riskLevelOf(riskOf) })
 // Routing reads the risk level (quality) and a flow's tokens (predict); a flow's outcome line waits until its tokens
@@ -1050,6 +1070,7 @@ const server = createServer(async (req, res) => {
     if (await projectRoute(req, res, url)) return
     if (await detectRoute.handle(req, res, url)) return
     if (await allProjectsRoute.handle(req, res, url)) return
+    if (await lensZoomRoute.handle(req, res, url)) return
     if (FACTORY_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) {
       // `fetched`: Send reuses the server's own fetch of origin when it is under a minute old (pr-routes.mjs)
       const fetched = remote => (remote === 'origin' && fetchState.ok ? fetchState.at : null)
@@ -1126,7 +1147,7 @@ if (!(await listenWhenFree(server, PORT, '127.0.0.1'))) process.exit(1)
 console.log(`Yz Agent Orchestration on http://127.0.0.1:${PORT}${CONFIG.project ? ` (project ${CONFIG.project.name})` : ''}`)
 // Phone access (phone-wiring.mjs): a second listener on one private address, ONLY when config.json's remote block turns it on
 // prs: the Pull requests list the fog block shows (prlist-store.mjs), read from memory: the phone asks gh nothing itself
-startPhone({ getStatus, relay, run: claudeRun, sessions: liveSessions, transcriptFile, gh, alerts: () => predictRoute.alerts(), prs: () => prListRoute.list.snapshot().items, projects: () => allProjectsRoute.snapshot() })
+startPhone({ getStatus, relay, run: claudeRun, sessions: liveSessions, transcriptFile, gh, alerts: () => predictRoute.alerts(), prs: () => prListRoute.list.snapshot().items, projects: () => allProjectsRoute.snapshot(), zoom: { flows: lensZoomRoute.flows, agents: lensZoomRoute.agents, steps: lensZoomRoute.steps } })
 
 detectRoute.start() // other orchestrations: scanned now and every 10 seconds, before the fetch below can hold it up
 // All projects: a round now and every 10 seconds. Started together with the detection above, so nothing orders the

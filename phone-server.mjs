@@ -13,6 +13,9 @@
 //   GET  /phone/api/summary       \
 //   GET  /phone/api/orchestration  |  (read only: the Agents tab, phone-orchestration.mjs)
 //   GET  /phone/api/projects       |  (read only: every project at once, the Projects tab, phone-projects.mjs)
+//   GET  /phone/api/project?id=    |  (read only: one project's agents and open flows; only the first id is passed on)
+//   GET  /phone/api/steps?project=&session=&since=  (read only: one agent's steps in phone form; the first value of
+//                                  |  each of those three keys and nothing else. There is NO address for a raw line)
 //   GET  /phone/api/flow?id=       |  (read only: one flow's sheet; only the first id in the address is passed on)
 //   GET  /phone/api/pr?flow= | ?n= |  (read only: one pull request the Pull requests list holds, phone-pr.mjs; only
 //                                  |  the first flow and n are passed on, with which keys the address had)
@@ -84,6 +87,7 @@ export const ASSETS = Object.freeze({
   '/phone/phone-composer.js': ['phone-composer.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-agents.js': ['phone-agents.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-projects.js': ['phone-projects.js', 'text/javascript; charset=utf-8'],
+  '/phone/phone-zoom.js': ['phone-zoom.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-chat-live.js': ['phone-chat-live.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-pr.js': ['phone-pr.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-pr-live.js': ['phone-pr-live.js', 'text/javascript; charset=utf-8'],
@@ -99,6 +103,8 @@ export const API = Object.freeze({
   'GET /phone/api/summary': 'summary',
   'GET /phone/api/orchestration': 'orchestration',
   'GET /phone/api/projects': 'projects',
+  'GET /phone/api/project': 'project',
+  'GET /phone/api/steps': 'steps',
   'GET /phone/api/flow': 'flow',
   'GET /phone/api/pr': 'pr',
   'GET /phone/api/talk': 'talk',
@@ -233,11 +239,14 @@ export function makePhoneHandler({ settings, own, auth, actions, limits = PHONE_
         return send(res, 200, { ok: true, prLinks: b.prLinks })
       }
       // a GET carries no body; the flow sheet's id is the address's first id, as given (the action checks it); a pull
-      // request's flow or number likewise, with the keys the address had, so the action refuses one that names more
+      // request's flow or number likewise, with the keys the address had, so the action refuses one that names more.
+      // A project's id and an agent's steps likewise: the named keys, first value, as given.
       const q = new URLSearchParams(query)
       const body = req.method === 'POST' ? await jsonBody(req)
         : action === 'flow' ? { id: q.get('id') }
         : action === 'pr' ? { flow: q.get('flow'), n: q.get('n'), keys: [...new Set(q.keys())] }
+        : action === 'project' ? { id: q.get('id') }
+        : action === 'steps' ? { project: q.get('project'), session: q.get('session'), since: q.get('since') }
         : {}
       const r = await actions[action](body, { session: session.id.slice(0, 32) })
       return send(res, r.status, r.body)

@@ -5,7 +5,7 @@
 //
 // Routes: #/ Flows (the landing page: every request is a flow), #/flows (the same page, so old links
 // keep working), #/home Home, #/qa[/<flow id>], #/generators[?tool=standup], #/tickets, #/timeline, #/agents, #/subagents,
-// #/glossary, #/settings, #/archive (the flow archive), #/projects (every project at once), #/learn, #/evaluation, #/agent/<id>[/<sub>]. Old links redirect (#/factory → #/tickets,
+// #/glossary, #/settings, #/archive (the flow archive), #/projects[/<id>[/flow/<flowId> | /agent/<sessionId>]] (every project at once, then one of them read only), #/learn, #/evaluation, #/agent/<id>[/<sub>]. Old links redirect (#/factory → #/tickets,
 // #/flow → #/timeline, #/script and #/brainstorming → #/generators, a query kept) and anything unknown goes to the landing page.
 // A page route may carry a query, `#/flows?flow=dark-mode&at=hand`, handed to the page as params.query (an
 // object of strings): a link that opens a page in a given state (archive-page.js, flows-page.js, human-review.js).
@@ -58,6 +58,9 @@
     if (qa) return route('qa', { id: decode(qa[1]) })
     const bank = /^#\/bank\/([^/]+)(?:\/(use))?\/?$/.exec(h) // one saved orchestration opened, or its Use confirmation
     if (bank) return route('bank', { id: decode(bank[1]), mode: bank[2] || null })
+    // one project of All projects, one of its flows or one of its agents (project-zoom.js): the view stays `projects`
+    const zoom = /^#\/projects\/([^/?#]+)(?:\/(flow|agent)\/([^/?#]+))?\/?$/.exec(h)
+    if (zoom) return route('projects', { zoom: { id: decode(zoom[1]), kind: zoom[2] || null, sub: zoom[3] ? decode(zoom[3]) : null } })
     const [, page, query] = /^#\/([a-z]+)\/?(?:\?([^#]*))?$/.exec(h) || []
     const params = query ? { query: queryOf(query) } : {}
     // Generators was Brainstorming, and SCRIPT before that: its view keeps the oldest name (script-page.js says why),
@@ -399,6 +402,7 @@
     if (r.view === 'agent') page?.open?.(r.params.id, r.params.sub)
     else if (r.view === 'qa') page?.open?.(r.params.id)
     else if (r.view === 'bank') page?.open?.(r.params.id, r.params.mode)
+    else if (r.view === 'projects') page?.open?.(r.params.zoom ? { zoom: r.params.zoom } : r.params.query || {})
     else page?.open?.(r.params.query || {})
     const lit = railFor(r)
     // On a short window the groups scroll inside the rail: the lit link scrolls into view there (the page never moves).
