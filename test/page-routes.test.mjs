@@ -124,3 +124,82 @@ test('the HTML is in no JSON answer: not the flow, not the list', async () => {
   for (const text of [one, list]) assert.equal(text.includes('secret-marker'), false)
   assert.deepEqual(JSON.parse(one).output.page, record, 'only the record travels')
 })
+
+// ═══ POST /api/flows/<id>/request-page ═══
+
+const { pageText } = await import('../relay.mjs')
+const { CONFIG } = await import('../config.mjs')
+const out = id => F.readFlow(id).output
+
+test('POST request-page stamps the flow and queues ONE page request for its agent', async () => {
+  F.writeFlow(flow('paged'))
+  const before = Date.now()
+  const r = await post('/api/flows/paged/request-page', { note: '  slides for standup  ' })
+  assert.equal(r.status, 200)
+  const body = await r.json()
+  assert.deepEqual(body, { ok: true, via: 'relay', pageRequestedAt: out('paged').pageRequestedAt })
+  assert.ok(Date.parse(body.pageRequestedAt) >= before - 1000)
+  assert.deepEqual(calls, [['queuePageRequest', 'paged', 'slides for standup']])
+  assert.deepEqual(out('paged'), { pageRequestedAt: body.pageRequestedAt, pageRequestSentAt: null, pageRequestError: null })
+})
+
+test('a new request clears the last outcome, and keeps the page that is there', async () => {
+  paged('paged', { extra: { output: { page: record, pageRequestedAt: AT, pageRequestSentAt: AT, pageRequestError: 'FAILED: busy' } } })
+  const r = await post('/api/flows/paged/request-page', {})
+  assert.equal(r.status, 200)
+  const o = out('paged')
+  assert.deepEqual(o.page, record)
+  assert.ok(o.pageRequestedAt > AT)
+  assert.equal(o.pageRequestSentAt, null)
+  assert.equal(o.pageRequestError, null)
+  assert.deepEqual(calls, [['queuePageRequest', 'paged', '']])
+})
+
+test('a page request and a tests request on one flow keep their own stamps', async () => {
+  F.writeFlow(flow('paged'))
+  const tests = await (await post('/api/flows/paged/request-tests', {})).json()
+  const page = await (await post('/api/flows/paged/request-page', {})).json()
+  const o = out('paged')
+  assert.equal(o.requestedAt, tests.requestedAt)
+  assert.equal(o.pageRequestedAt, page.pageRequestedAt)
+  assert.deepEqual(calls.map(c => c[0]), ['queueRequest', 'queuePageRequest'])
+})
+
+test('on a flow of the chat agent the text is handed back for the Ask drawer: nothing queued, nothing stamped', async () => {
+  F.writeFlow(flow('paged', { agent: CONFIG.factory.chat.name }))
+  const r = await post('/api/flows/paged/request-page', { note: 'Show the "guest" view.' })
+  assert.equal(r.status, 200)
+  const body = await r.json()
+  assert.deepEqual(Object.keys(body).sort(), ['ok', 'text', 'via'])
+  assert.equal(body.via, 'chat')
+  assert.equal(body.text, pageText(F.readFlow('paged'), 'Show the "guest" view.'))
+  assert.deepEqual(calls, [])
+  assert.equal(out('paged'), undefined)
+})
+
+test('the note is text of at most 500 characters', async () => {
+  F.writeFlow(flow('paged'))
+  const long = await post('/api/flows/paged/request-page', { note: 'x'.repeat(501) })
+  assert.equal(long.status, 400)
+  assert.deepEqual(await long.json(), { error: 'note must be at most 500 characters' })
+  const wrong = await post('/api/flows/paged/request-page', { note: 5 })
+  assert.equal(wrong.status, 400)
+  assert.deepEqual(await wrong.json(), { error: 'note must be text' })
+  assert.equal((await post('/api/flows/paged/request-page', { note: 'x'.repeat(500) })).status, 200)
+  assert.equal(calls.length, 1, 'only the good one was queued')
+})
+
+test('refused: no such flow, a solo walkthrough, a deleted flow, and a request from another site', async () => {
+  assert.equal((await post('/api/flows/nope/request-page', {})).status, 404)
+  F.writeFlow(flow('solo-ask-1', { agent: 'Solo', solo: { task: 'none', sessions: { 's-1': { readTo: AT } }, lastAt: AT, folded: 0, seq: 1, live: 'idle' } }))
+  const solo = await post('/api/flows/solo-ask-1/request-page', {})
+  assert.equal(solo.status, 409)
+  assert.deepEqual(await solo.json(), { error: F.SOLO_LOCKED })
+  F.writeFlow(flow('gone'))
+  T.moveToTrash('gone')
+  assert.equal((await post('/api/flows/gone/request-page', {})).status, 404)
+  F.writeFlow(flow('paged'))
+  assert.equal((await post('/api/flows/paged/request-page', {}, { origin: 'http://evil.example' })).status, 403)
+  assert.equal((await post('/api/flows/paged/request-page', {}, { origin: 'null' })).status, 403, 'the origin a page in its frame would send')
+  assert.deepEqual(calls, [])
+})

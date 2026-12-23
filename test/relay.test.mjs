@@ -650,3 +650,80 @@ test('server.mjs gives the relay its presence check: a live session (not a close
   assert.match(src, /makeRelay\(\{ run: claudeRun, present: agentHasSession \}\)/)
   assert.match(src, /async function agentHasSession\(agent\) \{[\s\S]{0,400}!s\.pinned[\s\S]{0,200}labelOf\(s\.name\)/)
 })
+
+// ═══ a request for a page (flow-page.mjs): a kind of its own, with its own stamps ═══
+
+const { pageText } = await import('../relay.mjs')
+/** A flow `id` for `agent` whose user pressed Request a page at `pageRequestedAt`. */
+function pageAsk(id, agent, pageRequestedAt = new Date().toISOString(), more = {}) {
+  const flow = F.createFlow({ id, title: `Title of ${id}`, agent })
+  flow.output = { pageRequestedAt, ...more }
+  return F.writeFlow(flow)
+}
+
+test('a page request sends the page rules in one line, the latest note wins, and its outcome is stamped on the page fields only', async () => {
+  pageAsk('page-a', 'Agent 21', '2026-12-23T04:00:00.000Z', { requestedAt: '2026-12-23T03:00:00.000Z' })
+  const { prompts, run } = recorder()
+  const relay = makeRelay({ run, delayMs: 10, now: () => '2026-12-23T04:00:30.000Z' })
+  relay.queuePageRequest('page-a', 'for the client')
+  relay.queuePageRequest('page-a', 'slides for standup')
+  assert.deepEqual(relay.status().pending, [{ flowId: 'page-a', nodeId: null }])
+  await waitFor(() => out('page-a').pageRequestSentAt)
+  assert.equal(prompts.length, 1)
+  const lines = prompts[0].split('\n')
+  assert.equal(lines.length, 3, prompts[0])
+  assert.equal(lines[1], pageText(F.readFlow('page-a'), 'slides for standup'))
+  assert.match(lines[1], /ONE self-contained HTML file/)
+  assert.doesNotMatch(prompts[0], /for the client/)
+  assert.equal(out('page-a').pageRequestSentAt, '2026-12-23T04:00:30.000Z')
+  assert.equal(out('page-a').pageRequestError, null)
+  assert.equal(out('page-a').requestSentAt ?? null, null, 'the tests request is not stamped by a page request')
+  assert.equal(out('page-a').requestError ?? null, null)
+})
+
+test('a page request that could not be delivered records pageRequestError', async () => {
+  pageAsk('page-fail', 'Agent 22')
+  const relay = makeRelay({ run: async () => ({ ok: true, out: jsonOut('FAILED: no session named Agent 22'), err: '' }), delayMs: 10 })
+  relay.queuePageRequest('page-fail', '')
+  await waitFor(() => out('page-fail').pageRequestError)
+  assert.equal(out('page-fail').pageRequestError, 'FAILED: no session named Agent 22')
+  assert.equal(out('page-fail').pageRequestSentAt ?? null, null)
+})
+
+test('a page request and a tests request for one flow go in one turn as two lines', async () => {
+  pageAsk('page-both', 'Agent 23', new Date().toISOString(), { requestedAt: new Date().toISOString() })
+  const { prompts, run } = recorder()
+  const relay = makeRelay({ run, delayMs: 10 })
+  relay.queueRequest('page-both', '')
+  relay.queuePageRequest('page-both', '')
+  await waitFor(() => out('page-both').pageRequestSentAt && out('page-both').requestSentAt)
+  assert.equal(prompts.length, 1)
+  assert.equal(prompts[0].split('\n').length, 4, prompts[0])
+  assert.match(prompts[0], /manual test steps/)
+  assert.match(prompts[0], /the user asks for a page/)
+})
+
+test('a page request for a flow that is gone sends nothing and never throws', async () => {
+  const { prompts, run } = recorder()
+  const relay = makeRelay({ run, delayMs: 10 })
+  assert.doesNotThrow(() => relay.queuePageRequest('no-such-page-flow', 'x'))
+  await new Promise(r => setTimeout(r, 40))
+  assert.equal(prompts.length, 0)
+})
+
+// The ids differ from the brief's sweep-lost, sweep-sent and sweep-failed: an earlier test in this file has created
+// those (createFlow refuses an id twice), so these carry a page- infix and the filter matches only them.
+test('the startup sweep marks a fresh page request that was never sent, and leaves a delivered, a failed and an old one', () => {
+  const NOW = '2026-12-23T05:00:00.000Z'
+  pageAsk('sweep-page-lost', 'Agent 24', '2026-12-23T04:50:00.000Z')
+  pageAsk('sweep-page-sent', 'Agent 24', '2026-12-23T04:50:00.000Z', { pageRequestSentAt: '2026-12-23T04:50:30.000Z' })
+  pageAsk('sweep-page-failed', 'Agent 24', '2026-12-23T04:50:00.000Z', { pageRequestError: 'FAILED: busy' })
+  pageAsk('sweep-page-old', 'Agent 24', '2026-12-23T03:00:00.000Z')
+  const relay = makeRelay({ run: recorder().run, now: () => NOW })
+  const marked = relay.sweep().filter(m => m.flowId.startsWith('sweep-page-'))
+  assert.deepEqual(marked, [{ flowId: 'sweep-page-lost', nodeId: null, page: true }])
+  assert.equal(out('sweep-page-lost').pageRequestError, RESTARTED)
+  assert.equal(out('sweep-page-sent').pageRequestError ?? null, null)
+  assert.equal(out('sweep-page-failed').pageRequestError, 'FAILED: busy')
+  assert.equal(out('sweep-page-old').pageRequestError ?? null, null, 'over 30 minutes old: left alone')
+})

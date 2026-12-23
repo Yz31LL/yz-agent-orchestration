@@ -27,6 +27,9 @@
 // So does the user's Ask the agent for steps (`queueHandRequest`, human-routes.mjs): the same path as a request
 // for test steps, one line per flow, the latest note winning, its outcome stamped on `hand.requestSentAt` or
 // `hand.requestError` (hand-steps.mjs) instead of the output's.
+// So does the user's Request a page (`queuePageRequest`, page-routes.mjs): the same path again, a kind of its own
+// (`page`), its outcome stamped on `output.pageRequestSentAt` or `output.pageRequestError`, so a page request and a
+// request for test steps on one flow never overwrite each other.
 // So does a QA failure going back to its producer (`queueRework`, qa-rework.mjs): one line per flow,
 // sent to `qa.rework.to` (not necessarily the flow's agent), stamped as `qa.rework.sentAt` or `.error`,
 // and marked by the startup sweep like a request when the restart lost it.
@@ -70,6 +73,7 @@ import { CONFIG } from './config.mjs'
 import { hasBefore } from './flow-change.mjs'
 import { listFlowIds, NODE_STATUS, readFlow, validateFlow, visualOf, writeFlow } from './flows.mjs'
 import { handRequestText } from './hand-steps.mjs'
+import { pageRequestText } from './flow-page.mjs'
 import { lostRework, lookupRework, reworkLine, stampRework } from './qa-rework.mjs'
 import { parseTurn, recordCost } from './spend.mjs'
 
@@ -192,6 +196,8 @@ export function requestText(flow, note = '') {
 
 /** The user's Ask the agent for steps, one line (hand-steps.mjs handRequestText); also what the chat agent's own flow hands the page. */
 export const handText = (flow, note = '') => handRequestText(flow, note, { quoted, cli: FACTORY_CLI })
+/** The user's Request a page, one line (flow-page.mjs pageRequestText); also what the chat agent's own flow hands the page. */
+export const pageText = (flow, note = '') => pageRequestText(flow, note, { quoted, cli: FACTORY_CLI })
 
 /**
  * One line for the user's question about a word the agent marked (queueQuestion): what it means here and why it
@@ -230,9 +236,9 @@ export function messagePrompt(agent, lines) {
   ].join('\n')
 }
 
-/** The relay turn's prompt for `agent`; `entries` is [{ flow, node?, status?, request?, note?, question?, term?, sentence?, deleted? }], one line each in the message. */
+/** The relay turn's prompt for `agent`; `entries` is [{ flow, node?, status?, request?, page?, note?, question?, term?, sentence?, deleted? }], one line each in the message. */
 export function buildPrompt(agent, entries) {
-  return messagePrompt(agent, entries.map(e => (e.deleted ? deletedLine(e.flow) : e.rework ? reworkLine(e.flow, CONFIG.pipeline.qa) : e.question ? questionLine(e.flow, e.term, e.sentence) : e.hand ? handText(e.flow, e.note) : e.request ? requestText(e.flow, e.note) : e.status ? statusLine(e.flow, e.node) : askLine(e.flow, e.node))))
+  return messagePrompt(agent, entries.map(e => (e.deleted ? deletedLine(e.flow) : e.rework ? reworkLine(e.flow, CONFIG.pipeline.qa) : e.question ? questionLine(e.flow, e.term, e.sentence) : e.hand ? handText(e.flow, e.note) : e.page ? pageText(e.flow, e.note) : e.request ? requestText(e.flow, e.note) : e.status ? statusLine(e.flow, e.node) : askLine(e.flow, e.node))))
 }
 
 // ═══ Result handling ═══
@@ -312,6 +318,13 @@ function lookupHand(flowId, note) {
   return { flow, hand: true, note, requestedAt: flow.hand?.requestedAt ?? null }
 }
 
+/** The flow, read fresh, for a request for a page; throws a one-line reason when it is gone. */
+function lookupPage(flowId, note) {
+  const flow = readFlow(flowId)
+  if (!flow) throw new Error(`Flow ${flowId} is gone`)
+  return { flow, page: true, note, requestedAt: flow.output?.pageRequestedAt ?? null }
+}
+
 /** The flow, read fresh, for a question about a marked word; throws a one-line reason when it is gone. */
 function lookupQuestion(flowId, term, sentence) {
   const flow = readFlow(flowId)
@@ -329,6 +342,7 @@ const lookupItem = ({ flowId, nodeId, kind, note, term, sentence, title }) =>
     : kind === 'status' ? lookupStatus(flowId, nodeId)
     : kind === 'request' ? lookupRequest(flowId, note)
     : kind === 'hand' ? lookupHand(flowId, note)
+    : kind === 'page' ? lookupPage(flowId, note)
     : kind === 'question' ? lookupQuestion(flowId, term, sentence)
     : lookup(flowId, nodeId)
 
@@ -351,7 +365,7 @@ function stamp(entries, outcome, at) {
       if (!flow) continue
       let changed = false
       for (const entry of list) {
-        const { node: sent, status, request, question, deleted, requestedAt, rework, hand } = entry
+        const { node: sent, status, request, question, deleted, requestedAt, rework, hand, page } = entry
         if (status || question || deleted) continue // a status line, a question or a delete has no delivery record on the flow
         if (rework) {
           changed = stampRework(flow, entry, outcome, at) || changed
@@ -362,6 +376,14 @@ function stamp(entries, outcome, at) {
           if (!h || !requestedAt || h.requestedAt !== requestedAt) continue
           if (outcome.ok) Object.assign(h, { requestSentAt: at, requestError: null })
           else h.requestError = outcome.error
+          changed = true
+          continue
+        }
+        if (page) {
+          const out = flow.output
+          if (!out || !requestedAt || out.pageRequestedAt !== requestedAt) continue // asked again meanwhile: not this outcome
+          if (outcome.ok) Object.assign(out, { pageRequestSentAt: at, pageRequestError: null })
+          else out.pageRequestError = outcome.error
           changed = true
           continue
         }
@@ -396,7 +418,7 @@ function stamp(entries, outcome, at) {
  * `run(prompt)` resolves { ok, out, err }; it may reject, which counts as a failure.
  */
 export function makeRelay({ run, now = () => new Date().toISOString(), delayMs = DEFAULT_DELAY_MS, present = null, waitMs = DEFAULT_WAIT_MS }) {
-  /** agent -> { items: [{ flowId, nodeId, kind: 'answer' | 'status' | 'request' | 'question' | 'deleted' | 'rework', note?, term?, sentence?, title? }], timer } */
+  /** agent -> { items: [{ flowId, nodeId, kind: 'answer' | 'status' | 'request' | 'page' | 'question' | 'deleted' | 'rework', note?, term?, sentence?, title? }], timer } */
   const batches = new Map()
   let running = 0
   let last = null
@@ -523,11 +545,11 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
       if (!batch) batches.set(agent, (batch = { items: [], timer: null }))
       const same = batch.items.find(i => i.flowId === flowId && i.nodeId === nodeId && i.kind === kind && (kind !== 'question' || i.term === term))
       if (!same) {
-        batch.items.push(kind === 'request' || kind === 'hand' ? { flowId, nodeId, kind, note }
+        batch.items.push(kind === 'request' || kind === 'hand' || kind === 'page' ? { flowId, nodeId, kind, note }
           : kind === 'question' ? { flowId, nodeId, kind, term, sentence }
           : kind === 'deleted' ? { flowId, nodeId, kind, title: gone.title }
           : { flowId, nodeId, kind })
-      } else if (kind === 'request' || kind === 'hand') same.note = note // one request per flow: the latest note wins
+      } else if (kind === 'request' || kind === 'hand' || kind === 'page') same.note = note // one request per flow: the latest note wins
       else if (kind === 'question') same.sentence = sentence // one question per flow and word: the latest sentence wins
       else if (kind === 'deleted') same.title = gone.title // one stop line per flow, however often it is deleted
       clearTimeout(batch.timer)
@@ -551,6 +573,8 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
   const queueQuestion = (flowId, term, sentence = '') => enqueue(flowId, null, 'question', undefined, String(term ?? ''), String(sentence ?? ''))
   /** Queue the user's Ask the agent for steps on a flow, with their optional note; the same path as queueRequest. */
   const queueHandRequest = (flowId, note = '') => enqueue(flowId, null, 'hand', String(note ?? ''))
+  /** Queue the user's Request a page on a flow, with their optional note; the same path as queueRequest, stamps of its own. */
+  const queuePageRequest = (flowId, note = '') => enqueue(flowId, null, 'page', String(note ?? ''))
   /**
    * Tell `agent` the user deleted flow `flowId` titled `title`: ONE line, batched like the rest, and needing no flow
    * file. The route calls it only for an open or blocked flow whose agent is not the chat agent (trash-routes.mjs).
@@ -629,6 +653,7 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
    * costs nothing while the page offers the retry. A request for test steps
    * under 30 minutes old (what the page still shows as requested) with neither
    * requestSentAt nor requestError is marked the same way, as requestError.
+   * A request for a page is marked the same way, as pageRequestError.
    * Runs no turn. Returns the marked [{ flowId, nodeId }] (nodeId null for a
    * request); a file that fails to read or write is logged.
    */
@@ -644,13 +669,17 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
         const out = flow.output
         const asked = Date.parse(out?.requestedAt || '')
         const lostRequest = at - asked <= REQUEST_FRESH_MS && !(out.requestSentAt >= out.requestedAt) && !out.requestError
+        const askedPage = Date.parse(out?.pageRequestedAt || '')
+        const lostPage = at - askedPage <= REQUEST_FRESH_MS && !(out.pageRequestSentAt >= out.pageRequestedAt) && !out.pageRequestError
         const lostQa = lostRework(flow, RESTARTED) // a QA failure queued to go back and never sent (qa-rework.mjs)
-        if (!lost.length && !lostRequest && !lostQa) continue
+        if (!lost.length && !lostRequest && !lostQa && !lostPage) continue
         for (const n of lost) n.deliveryError = RESTARTED
         if (lostRequest) out.requestError = RESTARTED
+        if (lostPage) out.pageRequestError = RESTARTED
         writeFlow(flow)
         for (const n of lost) marked.push({ flowId, nodeId: n.id })
         if (lostRequest) marked.push({ flowId, nodeId: null })
+        if (lostPage) marked.push({ flowId, nodeId: null, page: true })
         if (lostQa) marked.push({ flowId, nodeId: null, rework: true })
       } catch (err) {
         console.error(`relay: the startup sweep could not mark flow ${flowId}: ${err?.message || err}`)
@@ -659,5 +688,5 @@ export function makeRelay({ run, now = () => new Date().toISOString(), delayMs =
     return marked
   }
 
-  return { queue, queueStatus, queueRequest, queueHandRequest, queueQuestion, queueDeleted, queueRework, drop, deliverNow, status, sweep, hold, release, health }
+  return { queue, queueStatus, queueRequest, queueHandRequest, queuePageRequest, queueQuestion, queueDeleted, queueRework, drop, deliverNow, status, sweep, hold, release, health }
 }
