@@ -79,7 +79,7 @@ The rail on the left holds the pages, in four groups. A thin line marks where ea
 
 | Group | Pages | What they are for |
 | --- | --- | --- |
-| **Work** | Home, Flows, Tickets, Generators | what you hand out and follow |
+| **Work** | Home, All projects, Flows, Tickets, Generators | what you hand out and follow |
 | **Agents** | Agents, Subagents, Orchestration bank, Routing | who does the work, and how it is shared out |
 | **Quality** | QA, Lessons, Learn, Evaluation | checking the work, and learning from it |
 | **History** | Timeline, Flow archive, Glossary | what happened, and the words for it |
@@ -443,6 +443,61 @@ writes code, who tests, and each agent's specification and rules. Save the curre
 to see its diagram and rules, rename, duplicate or delete it, or **Use on this project**. Before it switches, the
 page says what will change, saves the orchestration in use now to the bank under a dated name (so you can
 always switch back), and names any agent that has no session in this project yet.
+
+### All projects, and looking inside one
+
+**All projects** (in the rail under Work, straight after Home, and the first item of the Project menu) shows
+every project you have added on one page. The dashboard still watches one project, the one in the Project menu.
+This page only looks at the others, and looking never changes them.
+
+- **The strip** at the top: how many things wait on you, how many agents are working, and what today cost (an
+  estimate), over all your projects.
+- **One card for each project**, the ones that need you first. A card says one state in words: **Waiting on
+  you**, **Stuck**, **Working**, **Idle** or **Offline**. Under it: the agents online, the latest thing an agent
+  did (`Ran: npm test`) and how long ago, what was done today and in the last 7 days, and the cost.
+- The card of the project you are watching says `watched` and has **Open**. Every other card has **Switch to
+  this project**, the same switch as the Project menu.
+- **Also running on this machine**: folders where Claude Code is running that are not projects yet, each with
+  **Add as project**.
+
+The page refreshes itself every 10 seconds. A project that is not watched shows what its agents recorded
+themselves, its live sessions and its cost; solo walkthroughs are kept only for the watched project, so a quiet
+card is not proof that nothing happened.
+
+**Look inside without switching.** The name on a card is a link. It opens that project on the same page, whether
+you are watching it or not, and nothing is switched or restarted. The line at the top of the page leads back:
+
+1. **The project**: its agents (working or idle, waiting on you, the latest thing each did) and its flows, the
+   open ones first, then the ones finished in the last 7 days.
+2. **A flow** (click its title): its steps, its questions and what it recorded.
+3. **An agent** (click its name): its steps, oldest at the top: what it said, what you asked it, messages from
+   other agents, and each thing it did as one line (`Ran: git status`, `Read: server.mjs`) with the first line of
+   the result under it. A step that failed is marked `failed`. New steps arrive by themselves every 5 seconds.
+   **Load earlier** at the top brings the 200 steps before the ones shown.
+4. **Show raw** on a step unfolds the exact line Claude Code wrote for it, and for its result. **Hide raw** folds
+   it again.
+
+Everything here is for reading. There is no answer box and nothing to tick. To answer a question or change a
+flow, press **Switch to this project** (it is on each of these pages; for the watched project the button is
+**Open the full page**).
+
+Things to know:
+
+- **A raw line can hold a secret**, such as a token an agent printed or a file it read. It is read only when you
+  press Show raw, dropped from the page when you fold it or leave, never kept by the dashboard, and shown only in
+  a browser on this PC. The first line of a result, and what an agent said, can show a secret too.
+- The dashboard keeps the newest 500 steps of a session. When you reach the oldest one kept, the page says
+  `Earlier steps are not kept.`
+- When the dashboard restarts, or a great many steps arrive at once, the list starts again from the newest steps
+  by itself. Show raw on a step drawn before that says `This step can no longer be read.`; press it again on the
+  fresh list.
+- `The steps cannot be read right now.` means the dashboard could not list the worktrees of the watched
+  project's repository at that moment. It clears by itself once it can.
+- A wrong or old address says `This project is no longer in the list.` or `Not found in this project.`, with a
+  link back.
+- The first time you open a project with very long sessions, it can take a few seconds to read them.
+
+On the phone the same look is smaller: see **Projects** in section 15.
 
 ### Other orchestrations on this machine
 
@@ -871,7 +926,7 @@ is off until you set it up, and only reachable on your own private network.
    with the PIN. Then add it to the home screen: on an iPhone, Share, then Add to Home Screen; on Android, the
    browser menu, then Add to Home screen.
 
-**On the phone** there are four tabs at the bottom:
+**On the phone** there are five tabs at the bottom:
 
 - **Agents**: how many things need you (questions, by-hand steps, outputs to sign off), the alerts (how many, and
   the first two), the open pull requests (the same list as the Pull requests block on the PC; a tap opens it on
@@ -895,6 +950,21 @@ is off until you set it up, and only reachable on your own private network.
   arrives with a fixed first line saying it came from your phone, and the coordinator then does nothing
   destructive, nothing that pushes, deploys or touches a live system, and no settings change until you confirm
   at the PC.
+
+**Projects on the phone.** The **Projects** tab shows the same cards as All projects on the PC: each project's
+state, its agents, the latest thing an agent did, what got done and what it cost. Folders that are not projects
+yet are listed by name only. There is no Switch and no Add as project here, because a switch restarts the PC's
+server.
+
+- **Look inside** on a card opens that project: its agents and its open flows, with how many finished in the
+  last 7 days.
+- **See the steps** on an agent shows what it said and did, newest at the top. Each thing it did is one short
+  line (`Ran: git status`), never its result, and there is no Show raw on the phone.
+- **Back** goes to the project, then to the list. Both views refresh with the rest of the tab.
+
+A short line can still name a file, a folder, a search or part of a command, so anything typed there, a token
+included, can appear on the phone (cut to 80 characters). At most 20 agents, 20 flows and the newest 200 steps
+are shown; the rest is on the PC.
 
 **Reading a pull request on the phone.** Tap an open pull request, on the Agents tab or in a flow, and it opens in
 a sheet on the phone instead of leaving for GitHub:
