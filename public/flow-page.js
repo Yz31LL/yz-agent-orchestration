@@ -114,13 +114,18 @@
   // ═══ fill ═══
 
   const state = new WeakMap() // root -> { flow, readonly, key, presenting, missing, sig }
-  let live = null // the root on show: a theme switch and the end of full screen find the tab through it
+  let live = null // the root on show: a theme switch finds the tab through it
+  let presentingRoot = null // the root whose stage is presenting: the end of full screen is applied to THAT one
   let wired = false
   const themeNow = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
-  const refill = (root, st) => { if (st?.flow && root.isConnected) fill(root, st.flow, { readonly: st.readonly }) }
+  // PURE. flows.js hides the panel (and calls leave) when another tab is chosen, and rebuilds the opened card, root
+  // included, when another flow is opened. A request or a theme change that lands after either must draw nothing:
+  // no frame back in a tab that was left, and no `live` pointing at a root that is gone.
+  const onShow = root => !!root && root.isConnected === true && root.hidden !== true
+  const refill = (root, st) => { if (st?.flow && onShow(root)) fill(root, st.flow, { readonly: st.readonly }) }
 
   function fill(root, f, { readonly = false } = {}) {
-    if (!root || !f) return
+    if (!f || !onShow(root)) return
     wire()
     let st = state.get(root)
     if (!st) {
@@ -193,6 +198,7 @@
     st.key = ''
     st.presenting = false
     st.missing = false
+    if (presentingRoot === root) presentingRoot = null
   }
 
   function leave(root) {
@@ -210,6 +216,7 @@
     const frame = stage.querySelector('.fp-frame')
     if (!frame || st.presenting) return
     st.presenting = true
+    presentingRoot = root
     try {
       await stage.requestFullscreen()
       stage.classList.add('is-presenting')
@@ -224,6 +231,7 @@
   function endPresent(root, st) {
     if (!st?.presenting) return
     st.presenting = false
+    if (presentingRoot === root) presentingRoot = null
     const stage = root.querySelector('.fp-stage')
     stage.classList.remove('is-presenting', 'is-filling')
     const bar = stage.querySelector('.fp-bar')
@@ -239,8 +247,9 @@
   function wire() {
     if (wired) return
     wired = true
-    // Esc, or the browser's own exit, ends full screen without a click here
-    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && live) endPresent(live, state.get(live)) })
+    // Esc, or the browser's own exit, ends full screen without a click here. It ends the root that is presenting,
+    // which the tab last drawn need not be.
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && presentingRoot) endPresent(presentingRoot, state.get(presentingRoot)) })
     // the theme has no event of its own: theme.js sets <html data-theme>. A page follows it by loading again.
     new MutationObserver(() => { if (live) refill(live, state.get(live)) })
       .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
@@ -279,33 +288,41 @@
   /** POST the request; for a flow of the chat agent the text goes into the Ask drawer for the user to send. */
   async function send(root, form) {
     const st = state.get(root)
+    if (!st?.flow) return
     const flow = st.flow
+    // The chrome can be redrawn while the request is out (the 15 s refresh, a theme switch), rebuilding the form with
+    // the typed note in it. So after the await every element is looked up again from the root, and any may be gone.
+    const current = () => {
+      const f = root.querySelector('[data-page-form]')
+      return { form: f, button: f?.querySelector('[type="submit"]'), error: f?.querySelector('.fp-req-error') }
+    }
+    const note = form.elements.note.value.trim()
     const button = form.querySelector('[type="submit"]')
     const error = form.querySelector('.fp-req-error')
-    const note = form.elements.note.value.trim()
-    button.disabled = true
-    error.hidden = true
+    if (button) button.disabled = true
+    if (error) error.hidden = true
     try {
       const r = await fetch(`/api/flows/${encodeURIComponent(flow.id)}/request-page`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(note ? { note } : {}),
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.error || `Failed (${r.status})`)
-      form.hidden = true
-      form.reset()
+      const open = current().form
+      if (open) { open.hidden = true; open.reset() }
       sync(root)
       if (j.via === 'chat') return void window.FactoryChat?.prefill(j.text)
       // the tab says asked at once; the route cleared the last outcome, so this copy does too
       flow.output = { ...flow.output, pageRequestedAt: j.pageRequestedAt, pageRequestSentAt: null, pageRequestError: null }
-      fill(root, flow, { readonly: st.readonly })
+      fill(root, flow, { readonly: st.readonly }) // draws nothing when the tab was left meanwhile
       window.FlowsView?.load()
     } catch (err) {
-      error.textContent = err.message
-      error.hidden = false
+      const shown = current().error
+      if (shown) { shown.textContent = err.message; shown.hidden = false }
     } finally {
-      button.disabled = false
+      const submit = current().button
+      if (submit) submit.disabled = false
     }
   }
 
-  window.FlowPage = { model, stageStep, frameHtml, chromeHtml, chromeSig, fill, leave }
+  window.FlowPage = { model, stageStep, frameHtml, chromeHtml, chromeSig, onShow, fill, leave }
 })()

@@ -163,6 +163,40 @@ test('the 15 second refresh redraws nothing while the record and the request are
   assert.notEqual(P.chromeSig(a), P.chromeSig(P.model(flow({ page: page(), pageRequestedAt: asked }), { readonly: true })))
 })
 
+// ═══ a tab that is no longer on show ═══
+
+// A root that answers isConnected and hidden, and throws on anything else: drawing on it would touch it.
+const untouchable = (isConnected, hidden) => new Proxy({}, {
+  get: (_, k) => {
+    if (k === 'isConnected') return isConnected
+    if (k === 'hidden') return hidden
+    throw new Error(`touched ${String(k)}`)
+  },
+  set: (_, k) => { throw new Error(`touched ${String(k)}`) },
+})
+
+test('a tab is on show only while its root is connected and not hidden', () => {
+  assert.equal(P.onShow({ isConnected: true, hidden: false }), true)
+  assert.equal(P.onShow({ isConnected: false, hidden: false }), false)
+  assert.equal(P.onShow({ isConnected: true, hidden: true }), false)
+  assert.equal(P.onShow(null), false)
+  assert.equal(P.onShow(undefined), false)
+  assert.equal(P.onShow({}), false)
+})
+
+test('fill draws nothing on a tab that was left, or on the root of a flow no longer open', () => {
+  const f = flow({ page: page() })
+  assert.doesNotThrow(() => P.fill(untouchable(false, false), f)) // another flow was opened: the old root is detached
+  assert.doesNotThrow(() => P.fill(untouchable(true, true), f)) // the tab was left: its panel is hidden
+})
+
+test('the end of full screen is applied to the root that is presenting, not to the tab last drawn', () => {
+  assert.ok(SRC.includes('presentingRoot'))
+  const line = SRC.split('\n').find(l => l.includes("addEventListener('fullscreenchange'"))
+  assert.ok(line)
+  assert.equal(/\blive\b/.test(line), false)
+})
+
 // ═══ wiring and style ═══
 
 test('the script and the style are linked, and the script is in the syntax check', () => {
