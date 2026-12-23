@@ -323,6 +323,47 @@ test('Load earlier that lands after the list started again adds nothing to the n
   assert.ok(!added.some(([, h]) => h.includes('OLD NUMBERING')))
 })
 
+test('Load earlier answered under another epoch (the server started again before the page read on) adds nothing, and the page reads on at once', async () => {
+  let firsts = 0
+  const t = world({
+    '/api/lens/side/steps?session=a': () => (++firsts === 1
+      ? stepsPage(41, { more: true, earliest: 30, steps: [{ seq: 30, upd: 30, kind: 'said', text: 'drawn under b00t.1' }] })
+      : stepsPage(20, { epoch: 'n3w.1', earliest: 20, steps: [{ seq: 20, upd: 20, kind: 'said', text: 'the newest page of n3w.1' }] })),
+    '/api/lens/side/steps?session=a&before=30': stepsPage(20, { epoch: 'n3w.1', earliest: 12, steps: [{ seq: 12, upd: 12, kind: 'said', text: 'ANOTHER NUMBERING' }] }),
+    '/api/lens/side/steps?session=a&since=41': stepsPage(20, { epoch: 'n3w.1' }),
+  })
+  const added = []
+  t.list.insertAdjacentHTML = (where, html) => added.push([where, html])
+  t.w.ProjectZoom.open(t.section, { id: 'side', kind: 'agent', sub: 'a' })
+  await t.settle()
+  t.section.listeners.click({ target: { closest: sel => (sel === '[data-pz-earlier]' ? {} : null) } })
+  await t.settle()
+  // no timer fired: the answer itself said the numbers are not the page's any more
+  assert.ok(!added.some(([, h]) => h.includes('ANOTHER NUMBERING')), 'a step of another numbering was put above the old ones')
+  assert.deepEqual(t.gets(), [
+    '/api/lens/side/steps?session=a',
+    '/api/lens/side/steps?session=a&before=30',
+    '/api/lens/side/steps?session=a&since=41', // the page's own read, at once
+    '/api/lens/side/steps?session=a', // which sees the new epoch and starts the list again
+  ])
+  assert.ok(added.some(([, h]) => h.includes('the newest page of n3w.1')))
+})
+
+test('Load earlier under the SAME epoch still puts its steps above', async () => {
+  const t = world({
+    '/api/lens/side/steps?session=a': stepsPage(41, { more: true, earliest: 30, steps: [{ seq: 30, upd: 30, kind: 'said', text: 'first shown' }] }),
+    '/api/lens/side/steps?session=a&before=30': stepsPage(41, { earliest: 12, steps: [{ seq: 12, upd: 12, kind: 'said', text: 'AN EARLIER STEP' }] }),
+  })
+  const added = []
+  t.list.insertAdjacentHTML = (where, html) => added.push([where, html])
+  t.w.ProjectZoom.open(t.section, { id: 'side', kind: 'agent', sub: 'a' })
+  await t.settle()
+  t.section.listeners.click({ target: { closest: sel => (sel === '[data-pz-earlier]' ? {} : null) } })
+  await t.settle()
+  assert.ok(added.some(([where, h]) => where === 'afterbegin' && h.includes('AN EARLIER STEP')))
+  assert.deepEqual(t.gets(), ['/api/lens/side/steps?session=a', '/api/lens/side/steps?session=a&before=30'])
+})
+
 // ═══ the header title (seen in a browser: it kept the last project's name over a page that was not it) ═══
 
 test('the title: neutral at once, the project once read, its name on Not found, All projects when the project is gone or the first read fails', async () => {

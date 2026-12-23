@@ -323,15 +323,27 @@ test('an epoch that changed, even with a HIGHER cursor, drops the list and reads
   assert.deepEqual([h.st.zoom.agent.cursor, h.st.zoom.agent.epoch, h.st.zoom.agent.more], [14, 'n3w.1', true])
 })
 
-test('reset: the answer holds the newest page, so the list starts again FROM it, with no second read', async () => {
-  const fresh = Array.from({ length: 3 }, (_, i) => ({ seq: 300 + i, upd: 300 + i, kind: 'said', text: `n${i}` }))
-  const h = harness([ok(PROJECT), page(9, [{ seq: 8, upd: 8, kind: 'said', text: 'old' }], { epoch: 'b00t.1' }), page(302, fresh, { epoch: 'b00t.1', reset: true, more: true })])
+test('reset: the answer is the newest of what CHANGED, which can hold an old step with a gap after it, so the newest page is read again, once', async () => {
+  const said = n => ({ seq: n, upd: n, kind: 'said', text: `n${n}` })
+  // an old call whose result just landed (seq 40, changed at 303) rides in front of the new steps; 41 to 299 are not on it
+  const changed = [{ seq: 40, upd: 303, kind: 'action', label: 'Ran: an old call' }, said(300), said(301), said(302)]
+  const h = harness([ok(PROJECT), page(9, [{ seq: 8, upd: 8, kind: 'said', text: 'old' }], { epoch: 'b00t.1' }), page(303, changed, { epoch: 'b00t.1', reset: true }), page(303, [said(299), said(300), said(301), said(302)], { epoch: 'b00t.1', more: true })])
   await h.live.open('flinki-v2')
   await h.live.openAgent('s1')
   await h.live.load()
-  assert.equal(h.asked.length, 3)
-  assert.deepEqual(plain(h.st.zoom.agent.steps.map(s => s.seq)), [300, 301, 302]) // step 8 is gone: the steps between it and 300 were never sent
-  assert.deepEqual([h.st.zoom.agent.cursor, h.st.zoom.agent.more], [302, true])
+  assert.deepEqual(h.asked.slice(2), ['GET /phone/api/steps?project=flinki-v2&session=s1&since=9', 'GET /phone/api/steps?project=flinki-v2&session=s1'])
+  assert.deepEqual(plain(h.st.zoom.agent.steps.map(s => s.seq)), [299, 300, 301, 302]) // no step 40 standing before a gap, and nothing of the old list
+  assert.deepEqual([h.st.zoom.agent.cursor, h.st.zoom.agent.epoch, h.st.zoom.agent.more], [303, 'b00t.1', true])
+})
+
+test('reset: the second read is the last one, whatever it says', async () => {
+  const one = [{ seq: 300, upd: 300, kind: 'said', text: 'n300' }]
+  const h = harness([ok(PROJECT), page(9, [{ seq: 8, upd: 8, kind: 'said', text: 'old' }], { epoch: 'b00t.1' }), page(300, one, { epoch: 'b00t.1', reset: true }), page(300, one, { epoch: 'b00t.1', reset: true })])
+  await h.live.open('flinki-v2')
+  await h.live.openAgent('s1')
+  await h.live.load()
+  assert.equal(h.asked.length, 4) // the project, the first page, the reset answer, the newest page: no fifth
+  assert.deepEqual(plain(h.st.zoom.agent.steps.map(s => s.seq)), [300])
 })
 
 test('an unread answer (cursor 0, no epoch) keeps the steps and the cursor, and says the steps cannot be read', async () => {

@@ -389,8 +389,8 @@ Decided while planning and building Part 2 (2026-12-23). Each is a deliberate di
     the cursor than one page holds would leave a gap. So the steps answer carries `epoch` (the server's boot id and
     the scan's id) and `reset` (more matched than one page). On a changed epoch, `reset` or a lower cursor, the PC
     page empties its list and every raw box and reads the newest page in the same round; the phone does the same
-    (on `reset` it starts from the answer: the newest 200 of the steps that changed, which in a rare case holds one
-    or two old steps with a gap after them). Not covered: Load earlier does not compare the epoch of its answer, so
-    one pressed between a restart and the page's next read mixes two numberings until that read. `unread` is none
-    of these: it keeps the steps. **Show raw** sends the epoch its steps were drawn under (`raw?session=&seq=&epoch=`), and a stale
+    (it reads the newest page once more on `reset` too: a reset answer is the newest 200 of the steps that
+    CHANGED, which can hold an old step with a gap after it). Load earlier compares the epoch of its answer with
+    the page's and drops an answer numbered by another scan, then reads again at once. `unread` is none of these:
+    it keeps the steps. **Show raw** sends the epoch its steps were drawn under (`raw?session=&seq=&epoch=`), and a stale
     one answers 410 `This step can no longer be read.` before any line is read.
