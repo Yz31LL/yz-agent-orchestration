@@ -992,12 +992,19 @@ function lensWorld() {
 /** What each project's agents spent (lens-cost.mjs): the watched project from Pipeline tokens' own index, any other from its cache under data/lens-cache. */
 const lensCost = makeLensCost({ claudeDirs: CLAUDE_DIRS, watched: () => tokenRoute.snapshot() })
 const allProjectsRoute = makeAllProjectsRoute({
-  run: prev => collect({
-    world: lensWorld,
-    prev,
-    cost: p => lensCost.cost(p, { match: p.match, tokens: p.tokens, isWatched: p.watched }),
-    scan: (file, cwd) => scanTranscript(file, String(cwd || '').toLowerCase(), new Set()),
-  }),
+  run: async prev => {
+    // ⚠️ the REAL worktree names, listed once per round: scanTranscript keeps one cached scan per file, shared with
+    // the Agents page (describeAgent) and solo walkthroughs, and each call consumes the lines added since the last
+    // one. An empty set would record no worktree from those lines, and they would be lost to the others for good.
+    const trees = await listWorktrees()
+    const known = new Set(trees.map(w => path.basename(w.path)))
+    return collect({
+      world: lensWorld,
+      prev,
+      cost: p => lensCost.cost(p, { match: p.match, tokens: p.tokens, isWatched: p.watched }),
+      scan: (file, cwd) => scanTranscript(file, String(cwd || '').toLowerCase(), known),
+    })
+  },
 })
 /** Predict and warn (predict-routes.mjs): alerts, estimates and per flow tokens, on Pipeline tokens' own index. No model runs. */
 const predictRoute = makePredictRoute({ index: tokenRoute.index, names: async () => new Map((await liveSessions()).map(s => [s.sessionId, s.name])), live: async () => new Map((await liveSessions()).filter(s => !s.pinned).map(s => [s.sessionId, s.name])), labelOf, riskOf: riskLevelOf(riskOf) })

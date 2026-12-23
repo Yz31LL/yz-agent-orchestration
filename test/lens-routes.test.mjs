@@ -196,4 +196,10 @@ test('the server builds the route, answers it, starts it, and hands the phone it
   assert.match(src, /if \(await allProjectsRoute\.handle\(req, res, url\)\) return/)
   assert.match(src, /allProjectsRoute\.start\(\)/)
   assert.match(src, /lastSessions = sessions/)
+  // the scan cache is shared with the Agents page and solo walkthroughs: an empty tree set would lose their worktrees
+  const round = src.slice(src.indexOf('const allProjectsRoute = makeAllProjectsRoute('), src.indexOf('/** Predict and warn'))
+  assert.match(round, /await listWorktrees\(\)/) // once per round
+  assert.match(round, /new Set\(trees\.map\(w => path\.basename\(w\.path\)\)\)/)
+  assert.doesNotMatch(round, /new Set\(\)/)
+  assert.doesNotMatch(round.match(/scan: .*/)?.[0] ?? '', /listWorktrees/) // never once per scan
 })
