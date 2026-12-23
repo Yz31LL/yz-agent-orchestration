@@ -4211,3 +4211,15 @@ Its own server on port 4319, started twice with made-up data in a scratch folder
 - The phone's two views (Look inside, See the steps). Phone access stays off on the test server. `test/phone-zoom.test.mjs` and `test/phone-zoom-ui.test.mjs` pass, but nobody has seen them on a real phone.
 - A screen reader.
 - Load earlier with a real session of more than 200 kept steps, and a raw line that is really cut.
+
+## After the final review
+
+Run on 2026-12-23 at the head of the branch, after the one fix round of the final review.
+
+- The whole suite: 4576 pass, 0 fail (20 new tests). `node tools/check.mjs`: 379 files checked.
+- A second look in the browser, on its own server on port 4319 with made-up data (the dashboard on port 4317 was not touched):
+  - The header says `All projects` over a project that is no longer in the list, the name of the project over an item that is not found, and `Project` while a page is being read. `#/projects?zoom=x` is the plain list.
+  - The steps answer carries an epoch. A raw line asked with the current epoch answers 200, with an old or an empty one 410, with none 200, and from a Host that is not this PC 403 even with the right epoch.
+  - An agent page left open while the test server was stopped and started again began its list again by itself: 150 steps, none twice, in order, the raw box that had been open closed. Show raw afterwards showed the line of its own step.
+- Left as known gaps, both small: Load earlier pressed between a restart and the next read of the page mixes two numberings for up to 5 seconds, and a phone list after a burst of more than 200 changes can miss steps between its one or two oldest lines and the rest. The README says both.
+- Still not checked: the two phone views on a real phone, and a screen reader.
