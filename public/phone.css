@@ -399,10 +399,11 @@ button.ph-pr-file {
 .ph-radio-text { display: grid; gap: 2px; font-size: 15px; }
 .ph-radio-text b { font-weight: 600; }
 
-/* the bottom bar: four tabs within thumb reach */
+/* the bottom bar: five tabs within thumb reach */
 .ph-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* one column per tab: MUST CHANGE IN LOCKSTEP with PhoneState.TABS (phone-state.js) and nav (phone-view.js) */
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 0 6px env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--line);
 }
 .ph-tab {

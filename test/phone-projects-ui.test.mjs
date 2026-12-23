@@ -35,6 +35,14 @@ test('the bottom bar has five tabs, Projects second, and the address #projects o
   assert.match(nav, /data-ph-tab="projects" aria-current="page"/)
 })
 
+test('the bottom bar has one column per tab, so no tab wraps onto a second row under the content', () => {
+  const rule = /\.ph-nav\s*\{([^}]*)\}/.exec(read('phone.css'))
+  assert.ok(rule, 'phone.css has a .ph-nav rule')
+  const cols = /grid-template-columns:\s*repeat\((\d+),/.exec(rule[1])
+  assert.ok(cols, 'the .ph-nav rule sets its columns with repeat(N, ...)')
+  assert.equal(Number(cols[1]), S.TABS.length) // MUST CHANGE IN LOCKSTEP with PhoneState.TABS
+})
+
 test('a card: name, tag, state in words, right now, the latest action, done and cost, all escaped', () => {
   const h = J.view(DATA, NOW)
   assert.match(h, /1 waiting on you · 1 agent working · \$2\.30 today \(estimate\)/)
