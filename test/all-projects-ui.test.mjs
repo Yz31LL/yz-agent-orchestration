@@ -69,7 +69,7 @@ test('a full card: name, tag, state in words, right now, latest step, done and c
 })
 
 test('the watched card opens its own pages; any other offers Switch to this project', () => {
-  assert.match(A.cardHtml(card(), NOW), /<a class="link" href="#\/agents">Open<\/a>/)
+  assert.match(A.cardHtml(card(), NOW), /<a class="link" href="#\/agents" data-ap-open="flinki-v2">Open<\/a>/)
   assert.ok(!A.cardHtml(card(), NOW).includes('data-ap-switch'))
   const other = A.cardHtml(card({ id: 'side', watched: false }), NOW)
   assert.match(other, /<span class="ap-tag">not watched<\/span>/)
@@ -191,6 +191,17 @@ test('index.html has the section, the stylesheet and the script, and the page ob
   assert.match(src, /window\.AllProjects\.close = close/)
   assert.match(read('shell.js'), /projects: 'AllProjects'/)
   assert.match(read('shell.js'), /projects: 'projectsView'/)
+})
+
+test('the watched card keeps the focus on Open across a refresh: the link has a hook, escaped, and the live half knows it', () => {
+  assert.match(A.cardHtml(card({ id: 'a"b' }), NOW), /<a class="link" href="#\/agents" data-ap-open="a&quot;b">Open<\/a>/)
+  const src = read('all-projects.js')
+  const focusKey = src.slice(src.indexOf('function focusKey'), src.indexOf('function refocus'))
+  const refocus = src.slice(src.indexOf('function refocus'), src.indexOf('const nodeOf'))
+  assert.match(focusKey, /'apOpen'/, 'focusKey remembers a focused Open link')
+  assert.match(refocus, /apOpen/, 'refocus gives it back')
+  assert.match(refocus, /\[data-ap-open\]/)
+  assert.doesNotMatch(refocus, /\[data-ap-[a-z]+=/, 'found through dataset, never a selector built from the value')
 })
 
 test('the live half only reads: one GET address, and no write of any kind', () => {

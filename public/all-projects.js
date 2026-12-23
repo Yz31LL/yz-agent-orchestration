@@ -14,6 +14,7 @@
 // any other card offers the switch.
 //
 // NO FLICKER: a refresh replaces only the cards whose markup changed (parts, sameOrder), so scroll and focus stay.
+// Focus comes back through the hooks data-ap-switch, data-ap-add and data-ap-open (the watched card's Open link).
 // An age is short and comes from Shell.ago (shell.js): under a minute it reads `now`, so a working card is not
 // redrawn every round.
 // Everything from a project (names, the latest step, problem lines) is escaped before it is drawn.
@@ -61,7 +62,7 @@
     const word = state === 'waiting' ? `${WORDS.waiting}: ${num(c.waiting)}` : WORDS[state]
     const problems = (Array.isArray(c.problems) ? c.problems : []).map(p => `<p class="ap-problem">${esc(p)}</p>`).join('')
     const head = `<header class="ap-head"><h2 class="ap-name">${esc(c.name)}</h2><span class="ap-tag">${c.watched ? 'watched' : 'not watched'}</span></header>`
-    const foot = `<footer class="ap-foot">${c.watched ? '<a class="link" href="#/agents">Open</a>' : `<button type="button" class="ap-btn" data-ap-switch="${esc(c.id)}">Switch to this project</button>`}</footer>`
+    const foot = `<footer class="ap-foot">${c.watched ? `<a class="link" href="#/agents" data-ap-open="${esc(c.id)}">Open</a>` : `<button type="button" class="ap-btn" data-ap-switch="${esc(c.id)}">Switch to this project</button>`}</footer>`
     const open = `<article class="card ap-card is-${state}" data-ap-card="${esc(c.id)}">${head}<p class="ap-state ap-${state}"><span class="ap-dot" aria-hidden="true"></span>${esc(word)}</p>${problems}`
     if (c.broken) return `${open}${foot}</article>`
     const online = num(c.online)
@@ -132,16 +133,16 @@
   let timer = null
   let token = 0 // a read that comes back after the page closed is dropped
 
-  /** The button that has the focus, as [attribute, value], so it can have it back after its card is redrawn. */
+  /** The button or Open link that has the focus, as [attribute, value], so it can have it back after its card is redrawn. */
   function focusKey() {
     const b = doc.activeElement
     if (!b || !root()?.contains(b)) return null
-    for (const name of ['apSwitch', 'apAdd']) if (b.dataset?.[name] !== undefined) return [name, b.dataset[name]]
+    for (const name of ['apSwitch', 'apAdd', 'apOpen']) if (b.dataset?.[name] !== undefined) return [name, b.dataset[name]]
     return null
   }
   function refocus(key) {
     if (!key) return
-    const sel = key[0] === 'apSwitch' ? '[data-ap-switch]' : '[data-ap-add]'
+    const sel = { apSwitch: '[data-ap-switch]', apAdd: '[data-ap-add]', apOpen: '[data-ap-open]' }[key[0]]
     ;[...root().querySelectorAll(sel)].find(b => b.dataset[key[0]] === key[1])?.focus({ preventScroll: true })
   }
   const nodeOf = html => {
