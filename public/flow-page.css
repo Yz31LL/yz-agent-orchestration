@@ -1,0 +1,35 @@
+/* The Page tab of an opened flow (flow-page.js): the head line, the request, and the framed stage. Every colour is a
+   token of styles.css, so both themes follow. The page inside the frame styles itself; nothing here reaches it. */
+
+/* padded like .fl-out, .fl-stat and .fl-live */
+.fl-page { padding: 16px 24px 24px; }
+
+.fp-none { margin: 0 0 12px; font-size: 13.5px; color: var(--ink-2); }
+.fp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
+.fp-title { margin: 0; min-width: 0; font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.fp-by { font-size: 12.5px; color: var(--muted); }
+.fp-acts { display: inline-flex; align-items: center; gap: 12px; margin: 0; }
+.fp-head .fp-acts { margin-left: auto; }
+.fp-state { margin: 0 0 12px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fp-state[data-state="failed"] { color: var(--bad); }
+.fp-when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* the request form: the note is optional, as in the Output view's Request test steps (flow-output.css .sb-req-form) */
+.fp-req { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.fp-req[hidden], .fp-req-error[hidden], .fp-bar[hidden] { display: none; }
+.fp-req input { flex: 1 1 260px; min-width: 0; }
+.fp-req-error { flex-basis: 100%; margin: 0; }
+
+/* The stage: a visible edge, so it is always clear where the agent's page ends and the dashboard begins. */
+.fp-stage { border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-2); overflow: hidden; }
+.fp-frame { display: block; width: 100%; height: min(72vh, 820px); min-height: 360px; border: 0; background: var(--surface); }
+
+/* Present. Full screen puts the stage on the browser's top layer, and the frame takes all of it. */
+.fp-stage.is-presenting { border: 0; border-radius: 0; background: var(--bg); }
+.fp-stage.is-presenting .fp-frame { height: 100vh; min-height: 0; }
+/* Full screen refused: the stage fills the window instead, above everything the dashboard draws (its highest layer
+   is 80), under a bar of the dashboard's own with Close. */
+.fp-stage.is-filling { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; border: 0; border-radius: 0; background: var(--bg); }
+.fp-stage.is-filling .fp-frame { flex: 1 1 auto; height: auto; min-height: 0; }
+.fp-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 13px; color: var(--ink); }
+.fp-bar-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
