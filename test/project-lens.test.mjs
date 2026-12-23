@@ -146,7 +146,7 @@ test('the last move is the newest change among this project session files; the l
   }
   const lens = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan })
   assert.equal(lens.lastMove(), 2_000_000)
-  assert.deepEqual(await lens.latest(), { agent: 'Agent d', text: 'Bash npm test', at: Date.parse('2026-12-23T04:00:00.000Z') })
+  assert.deepEqual(await lens.latest(), { agent: 'Agent d', text: 'Ran: npm test', at: Date.parse('2026-12-23T04:00:00.000Z') })
   assert.deepEqual(asked, [['d.jsonl', 'C:/Work/Main']]) // ONE scan, of the session that moved last
   const quiet = L.lensFor(SIDE, { root: ROOT, live, projects: PROJECTS, scan })
   assert.equal(quiet.lastMove(), null)
@@ -177,4 +177,101 @@ test('THE LENS NEVER WRITES: it imports no write function and names none', () =>
   assert.deepEqual(fsImport[1].split(',').map(s => s.trim()).sort(), ['readFileSync', 'readdirSync', 'statSync'])
   const flowsImport = /import \{([^}]*)\} from '\.\/flows\.mjs'/.exec(code)
   assert.deepEqual(flowsImport[1].split(',').map(s => s.trim()), ['validateFlow'])
+})
+
+// ═══ Part 2: one agent's steps, and the raw line behind a step (spec section 4) ═══
+
+const { phoneStep } = await import('../lens-steps.mjs')
+const FEED = {
+  seq: 4,
+  events: [
+    { seq: 1, upd: 1, kind: 'user', t: '2026-12-23T03:00:00.000Z', text: 'Fix it' },
+    { seq: 2, upd: 4, kind: 'tool', tool: 'Bash', command: 'npm test', t: '2026-12-23T03:01:00.000Z', result: 'RESULT-TEXT\nmore', doneAt: '2026-12-23T03:02:00.000Z' },
+    { seq: 3, upd: 3, kind: 'text', t: '2026-12-23T03:03:00.000Z', text: 'All green' },
+  ],
+}
+const mainDir = path.join(CLAUDE, 'projects', 'C--Work-Main')
+
+test('agents: each live session of the project with its latest action and whether it waits on you', async () => {
+  fs.mkdirSync(mainDir, { recursive: true })
+  fs.writeFileSync(path.join(mainDir, 'a.jsonl'), '{}\n')
+  const live = [sess('a', 'C:/Work/Main', 'busy'), sess('nofile', 'C:/Work/Main'), sess('b', 'C:/Work/Main/packages/side')]
+  const entries = { nofile: { kind: 'question', reason: 'Ship it?', at: '2026-12-23T05:00:00.000Z', size: 10, transcript: 'x.jsonl' } }
+  const got = await L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, entries, readTail: () => '', scan: async () => ({ feed: FEED }) }).agents()
+  assert.deepEqual(got, [
+    { sessionId: 'a', name: 'Agent a', status: 'busy', startedAt: 0, waiting: false, latest: { text: 'Ran: npm test', at: Date.parse('2026-12-23T03:01:00.000Z') } },
+    { sessionId: 'nofile', name: 'Agent nofile', status: 'idle', startedAt: 0, waiting: true, latest: null },
+  ])
+  const broken = await L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => { throw new Error('unreadable') } }).agents()
+  assert.equal(broken[0].latest, null) // a scan that fails is no latest step, never a throw
+})
+
+test('steps: a live session of this project is read; one of another project, a bad id and an unknown id find nothing', async () => {
+  const live = [sess('a', 'C:/Work/Main'), sess('b', 'C:/Work/Main/packages/side')]
+  const asked = []
+  const scan = async (file, cwd) => {
+    asked.push([path.basename(file), cwd])
+    return { feed: FEED, feedFrom: 0 }
+  }
+  const ended = async id => (id === 'old' || id === 'b' ? path.join(mainDir, `${id}.jsonl`) : null)
+  const lens = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan, ended })
+  const got = await lens.steps('a')
+  assert.deepEqual(got.session, { sessionId: 'a', name: 'Agent a', ended: false })
+  assert.equal(got.unread, false)
+  assert.deepEqual(got.steps.map(s => [s.seq, s.kind]), [[1, 'asked'], [2, 'action'], [3, 'said']])
+  assert.equal(got.steps[1].result, 'RESULT-TEXT')
+  assert.deepEqual([got.cursor, got.cutOff, got.more, got.earliest], [4, false, false, 1])
+  assert.deepEqual((await lens.steps('a', { since: 3 })).steps.map(s => s.seq), [2]) // the action whose result came after the cursor
+  assert.deepEqual((await lens.steps('a', { before: 3 })).steps.map(s => s.seq), [1, 2])
+  assert.equal(await lens.steps('b'), null) // a LIVE session of another project, even where the ended lookup would find a file
+  assert.equal(await lens.steps('../a'), null)
+  assert.equal(await lens.steps('nobody'), null)
+  assert.equal(await lens.steps(7), null)
+  const old = await lens.steps('old')
+  assert.deepEqual(old.session, { sessionId: 'old', name: 'Ended session', ended: true })
+  assert.deepEqual(asked[0], ['a.jsonl', 'C:/Work/Main'])
+  assert.deepEqual(asked.at(-1), ['old.jsonl', '']) // an ended session is scanned with the project repo; MAIN has none here
+  const withRepo = L.lensFor({ ...MAIN, repo: 'C:/Work/Main' }, { root: ROOT, live, projects: PROJECTS, scan, ended })
+  await withRepo.steps('old')
+  assert.deepEqual(asked.at(-1), ['old.jsonl', 'C:/Work/Main'])
+  const throwing = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan, ended: async () => { throw new Error('x') } })
+  assert.equal(await throwing.steps('old'), null)
+})
+
+test('steps: the phone form carries no result; a scan that answers nothing is unread; a feed that starts late is cut off', async () => {
+  const live = [sess('a', 'C:/Work/Main')]
+  const lens = scan => L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan })
+  const phone = await lens(async () => ({ feed: FEED })).steps('a', { make: phoneStep })
+  assert.ok(!JSON.stringify(phone).includes('RESULT-TEXT'), 'no result text in the phone form')
+  assert.equal(phone.steps[1].label, 'Ran: npm test')
+  const none = await lens(async () => null).steps('a')
+  assert.deepEqual(none, { session: { sessionId: 'a', name: 'Agent a', ended: false }, unread: true, steps: [], earliest: null, more: false, first: null, cursor: 0, cutOff: false })
+  assert.equal((await lens(async () => { throw new Error('x') }).steps('a')).unread, true)
+  assert.equal((await lens(async () => ({ feed: FEED, feedFrom: 4096 })).steps('a')).cutOff, true)
+  assert.equal((await lens(async () => ({ feed: { seq: 9, events: [{ seq: 7, upd: 7, kind: 'text', text: 'late' }] }, feedFrom: 0 })).steps('a')).cutOff, true)
+})
+
+test('rawLine: the bytes the feed remembers for a step, read from the session file; gone when they are no longer a line', async () => {
+  const one = JSON.stringify({ type: 'assistant', n: 1 })
+  const two = JSON.stringify({ type: 'user', n: 2 })
+  fs.writeFileSync(path.join(mainDir, 'a.jsonl'), `${one}\n${two}\n`)
+  const live = [sess('a', 'C:/Work/Main'), sess('b', 'C:/Work/Main/packages/side')]
+  const where = (scan, seq) => (seq === 2 ? { call: { pos: 0, len: one.length }, result: { pos: one.length + 1, len: two.length } } : seq === 3 ? { call: { pos: 3, len: 5 }, result: null } : null)
+  const lens = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => ({ feed: FEED }), where })
+  assert.deepEqual(await lens.rawLine('a', 2), { gone: false, call: { text: one, cut: false, size: one.length }, result: { text: two, cut: false, size: two.length } })
+  assert.deepEqual(await lens.rawLine('a', 3), { gone: true }) // bytes that are not one whole line
+  assert.deepEqual(await lens.rawLine('a', 1), { gone: true }) // a step the feed no longer places
+  assert.equal(await lens.rawLine('b', 2), null) // another project's session
+  assert.equal(await lens.rawLine('a', 0), null)
+  assert.equal(await lens.rawLine('a', '2'), null)
+  assert.deepEqual(await L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => null, where }).rawLine('a', 2), { gone: true })
+  assert.deepEqual(await L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => { throw new Error('x') }, where }).rawLine('a', 2), { gone: true })
+  // with no `where` handed in, nothing is placed: the default never guesses a position
+  assert.deepEqual(await L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => ({ feed: FEED }) }).rawLine('a', 2), { gone: true })
+})
+
+test('THE LENS STILL NEVER WRITES: byte reading is in lens-raw.mjs, and the lens imports only its readLine', () => {
+  const src = fs.readFileSync(path.join(HERE, '..', 'project-lens.mjs'), 'utf8')
+  assert.match(src, /import \{ readLine \} from '\.\/lens-raw\.mjs'/)
+  assert.doesNotMatch(src, /openSync|readSync|createReadStream/)
 })
