@@ -46,17 +46,19 @@ the page around it or load anything from the web.
 ### The command
 
 ```
-flow page <flow> --file <path.html> --title "<short title>" [--who "<label>"]
+flow page <flow> --file <path.html> --title "<short title>"
 flow page <flow> --clear
 ```
 
 - The first form stores the page and sets the page record. Run again, it replaces both.
 - `--clear` removes the file and the record. Clearing a flow that has no page is not an error.
+- Who wrote the page is the caller's dashboard label (`--by`, or `FACTORY_BY`), as for every other `flow` command.
+  Without one the command is refused. There is no flag of its own for it.
 - It goes through `tools/flow-cli.mjs` (`runFlow`) like every other `flow` command, and is listed in its help.
 
 ### Where it lives
 
-- The file: `data/pages/<flowId>.html` (`PAGES_DIR`, beside `EVIDENCE_DIR` in `flows.mjs`), written by temp file
+- The file: `data/pages/<flowId>.html` (`PAGES_DIR` in `flow-page.mjs`, a folder beside the evidence folder), written by temp file
   and rename.
 - ⚠️ NOT in the evidence folder. The evidence route serves a fixed list of file types with `nosniff` and must never
   serve HTML. Pages have their own folder and their own route so the two can never be confused.
@@ -74,7 +76,7 @@ output.page = { title, bytes, at, by }
 | `title` | Text, 1 to 70 characters (`PAGE_TITLE_MAX`) |
 | `bytes` | The file's size, an integer from 1 to 1,048,576 (`PAGE_MAX_BYTES`, 1 MB) |
 | `at` | When it was written, ISO time |
-| `by` | Who wrote it: `--who`, else the flow's agent |
+| `by` | Who wrote it: the caller's dashboard label (`--by`) |
 
 - `validateFlow` checks the shape. A record that fails is a problem like any other bad output field.
 - ⚠️ The HTML is NEVER stored in the flow file. No list, no API answer and no flow JSON carries it, so it can never
@@ -181,9 +183,11 @@ Two rules close that:
 - Every HTML document the main server serves from `public/` carries `content-security-policy: frame-src 'self'`.
   A frame in the dashboard page can then only ever show a dashboard address. The header holds that one directive
   and nothing else, so no other behaviour of the dashboard page changes.
-- The main server answers a request whose `sec-fetch-dest` is `iframe`, `frame`, `embed` or `object` ONLY on the
-  page route. On any other path it answers 403. The browser sets that header and page script cannot change it. So
-  a page cannot point its frame at another dashboard route either.
+- The main server refuses, with 403, a request whose `sec-fetch-dest` is `iframe`, `frame`, `embed` or `object` on
+  every path under `/api/` and `/evidence/`, except a GET of the page route. The browser sets that header and page
+  script cannot change it. So a page cannot point its frame at a dashboard route that holds data.
+- A static file from `public/` still answers a frame. Those files hold no data, and refusing them would stop the
+  dashboard itself from loading inside an editor's preview pane, which shows it in a frame.
 - A browser too old to send `sec-fetch-dest` is still held by `frame-src 'self'`: its frame could load another
   dashboard GET route, but the page is gone by then and nothing can read the answer.
 
@@ -319,13 +323,13 @@ and the README:
 
 Unit tests, with `node --test`, no browser:
 
-- **Store** (`flows.mjs`): the record's shape and limits; a bad record is a problem; `flow write` keeps the stored
+- **Store** (`flow-page.mjs`, `flows.mjs`): the record's shape and limits; a bad record is a problem; `flow write` keeps the stored
   record and stamps and never takes them from the file.
 - **Command** (`tools/flow-cli.mjs`): store, replace, clear; each refusal with its line; the warning list; the file
   written by temp file and rename inside `PAGES_DIR`; a path that would leave the folder is refused.
 - **Trash** (`trash.mjs`): delete leaves the file, restore finds it, delete for good removes it.
 - **Route**: the six headers pinned word for word; each 404 case; `frame-src 'self'` on the dashboard page; a frame
-  request answered on the page route and refused with 403 on every other path.
+  request answered on the page route and refused with 403 on every other path under `/api/` and `/evidence/`.
 - **Request**: the note limit; the stamps; the chat case; a solo walkthrough refused; a page request and a tests
   request on one flow keep separate stamps.
 - **Tab** (`public/flow-page.js`): which flows get the tab; the frame's markup pinned to `sandbox="allow-scripts"`
