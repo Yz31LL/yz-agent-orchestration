@@ -87,6 +87,7 @@ export const ASSETS = Object.freeze({
   '/phone/phone-composer.js': ['phone-composer.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-agents.js': ['phone-agents.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-projects.js': ['phone-projects.js', 'text/javascript; charset=utf-8'],
+  '/phone/phone-zoom.js': ['phone-zoom.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-chat-live.js': ['phone-chat-live.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-pr.js': ['phone-pr.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-pr-live.js': ['phone-pr-live.js', 'text/javascript; charset=utf-8'],

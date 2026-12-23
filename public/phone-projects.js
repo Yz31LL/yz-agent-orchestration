@@ -1,7 +1,8 @@
 // The phone's Projects tab (GET /phone/api/projects, phone-projects.mjs): every project on the PC at once.
 // Spec: docs/superpowers/specs/2026-12-23-all-projects-design.md, section 6.
 //
-// READ ONLY and nothing to press: no Switch (it would restart the PC's server), no Add as project, no link. One line
+// READ ONLY. The one thing to press is Look inside, which only reads more (phone-zoom.js: the project's agents and
+// open flows, then one agent's steps). No Switch (it would restart the PC's server), no Add as project, no link. One line
 // of totals, a card per added project (its state in words, what is happening right now, then what got done and
 // what it costs), then the folders the PC only noticed. The server already cut every text and left out the folder
 // paths; everything is escaped here again before it is drawn.
@@ -9,12 +10,15 @@
 // Times are the phone's own clock words, PhoneState.clock / PhoneState.when (phone-state.js, loaded first): no time
 // helper lives here (the copy rule, test/copy.test.mjs: no page spells out a relative time of its own).
 //
-//   PURE: PhoneProjects.view(data, now), money(usd)
+//   PURE: PhoneProjects.view(data, now), money(usd), stepWhen(ms, now)
 ;(() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
   const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0)
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
   const WORDS = { waiting: 'Waiting on you', stuck: 'Stuck', working: 'Working', idle: 'Idle', offline: 'Offline' }
+  /** project-store.mjs PROJECT_ID, MUST CHANGE IN LOCKSTEP: only such an id is written into the button's attribute. */
+  const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+  const look = c => (PROJECT_ID.test(String(c.id ?? '')) ? `<button type="button" class="ph-btn" data-ph-project="${esc(c.id)}">Look inside</button>` : '')
 
   const money = usd => `$${num(usd).toFixed(2)}`
   /** A step's time is milliseconds; PhoneState.when reads date TEXT, so a finite number is turned into it first. */
@@ -39,7 +43,7 @@
       (c.latest ? `<p class="ph-sub ph-proj-latest">${esc(c.latest.agent)}: ${esc(c.latest.text)}${stamp ? ` · ${esc(stamp)}` : ''}</p>` : '') +
       sub(`Done: ${num(d.today)} today, ${num(d.week)} in 7 days, ${plural(num(d.prs), 'pull request')}, ${num(d.open)} open`) +
       sub(cost.counting ? 'Cost: counting' : `Cost (estimate): ${money(cost.today)} today, ${money(cost.week)} in 7 days`) +
-      (asOf ? sub(`as of ${esc(asOf)}`) : '') + '</article>'
+      (asOf ? sub(`as of ${esc(asOf)}`) : '') + look(c) + '</article>'
   }
 
   function noticedHtml(n, now) {
@@ -65,5 +69,5 @@
       (noticed.length ? `<h2 class="ph-h">Also running on this PC</h2>${noticed.map(n => noticedHtml(n, now)).join('')}` : '') + `${left}</section>`
   }
 
-  window.PhoneProjects = { view, money }
+  window.PhoneProjects = { view, money, stepWhen }
 })()

@@ -440,3 +440,19 @@ button.ph-pr-file {
 .ph-proj-offline { color: var(--faint); }
 .ph-proj .ph-sub { margin: 0; }
 .ph-proj-totals { color: var(--muted); }
+
+/* ── look inside one project, and an agent's steps (phone-zoom.js) ── */
+.ph-zoom-back { justify-self: start; min-height: 44px; padding: 6px 0; }
+.ph-zoom-title { margin: 0; font-size: 18px; line-height: 1.3; font-weight: 650; overflow-wrap: anywhere; }
+.ph-zoom .ph-h { margin-top: 6px; }
+/* ⚠️ .ph-steps, .ph-step and .ph-step-text are ALSO the by-hand flow checklist's (above, phone-view.js), so the
+   step rules here are scoped to .ph-zoom: unscoped, they would box every checklist step and widen its checkbox
+   column. The list itself (.ph-steps) needs nothing more than the checklist's rule. Cursor and display undo what
+   the checklist's rules give a step that is a tick box, which a step here is not. */
+.ph-zoom .ph-step { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; cursor: auto; }
+.ph-step-time { font-size: 12px; line-height: 21px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ph-zoom .ph-step-text { display: block; margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ph-zoom .ph-step-action .ph-step-text { font-family: var(--mono); font-size: 13px; }
+.ph-step-who { display: block; font-size: 12px; color: var(--muted); }
+.ph-step-mark { grid-column: 2; font-size: 12px; color: var(--muted); }
+.ph-step.is-failed .ph-step-mark { color: var(--bad); }

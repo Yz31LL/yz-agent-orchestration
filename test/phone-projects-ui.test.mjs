@@ -62,9 +62,11 @@ test('a latest step with no time shows the agent and the text, with nothing afte
   assert.ok(!h.includes('Read a file ·'))
 })
 
-test('the phone tab changes nothing: no button, no link, no form', () => {
-  const h = J.view({ ...DATA, projects: [card(), card({ id: 'side', watched: false })] }, NOW)
-  assert.ok(!/<button|<a |<form|<input/.test(h))
+test('the only thing to press on a card is Look inside, and only on a card that can be read and whose id is a project id', () => {
+  const h = J.view({ ...DATA, projects: [card(), card({ id: 'side', watched: false }), card({ id: 'Not An Id' }), card({ id: 'gone', broken: true })] }, NOW)
+  assert.ok(!/<a |<form|<input/.test(h))
+  assert.deepEqual([...h.matchAll(/<button[^>]*>/g)].map(m => m[0]), ['<button type="button" class="ph-btn" data-ph-project="flinki-v2">', '<button type="button" class="ph-btn" data-ph-project="side">'])
+  assert.equal([...h.matchAll(/>Look inside</g)].length, 2)
   assert.match(h, /class="ph-proj-tag">not watched</)
 })
 
@@ -113,7 +115,7 @@ test('the page loads the tab script, the server serves it, and the app draws and
   const app = read('phone-app.js')
   assert.match(app, /'PhoneProjects'/)
   assert.match(app, /call\('GET', '\/phone\/api\/projects'\)/)
-  assert.match(app, /st\.tab === 'projects' \? window\.PhoneProjects\.view\(st\.projects, Date\.now\(\)\)/)
+  assert.match(app, /window\.PhoneProjects\.view\(st\.projects, Date\.now\(\)\)/)
   assert.equal([...app.matchAll(/loadProjects\(\)/g)].length, 5) // defined once, then: the poll, coming back to the page, changing tab, signing in
   assert.equal([...app.matchAll(/orch: null, projects: null/g)].length, 2) // the state, and signing out forgets the cards
 })
