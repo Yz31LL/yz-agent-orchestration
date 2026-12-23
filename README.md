@@ -189,7 +189,7 @@ rail adds up what these turns cost.
 
 ## Configuration
 
-The pages sit in a rail on the left, in four groups: **Work** (Home, Flows, Tickets, Generators), **Agents**
+The pages sit in a rail on the left, in four groups: **Work** (Home, All projects, Flows, Tickets, Generators), **Agents**
 (Agents, Subagents, Orchestration bank, Routing), **Quality** (QA, Lessons, Learn, Evaluation) and **History** (Timeline,
 Flow archive, Glossary), with Settings at the foot (one agent's live view opens from Agents or Subagents). Pages
 refresh themselves; the Refresh button in the page header rebuilds at once.
@@ -972,6 +972,56 @@ them by project folder (claude-registry.mjs, orchestration-detect.mjs, detect-ro
 - **Usage figures are Claude Code's own cached ones** and can lag by hours. Past 5 hours the card says so; run
   `/usage` in Claude Code to refresh them.
 - `GET /api/detected` answers only a `Host` of this machine and is never served on the phone listener.
+
+### All projects (#/projects)
+
+One page for every project on this machine at once. It is in the rail (Work, after Home) and at the top of the
+Project menu. The dashboard still WATCHES one project, the one in the Project menu; this page only looks at the
+others, and looking never changes them.
+
+- **The strip** across the top: how many things wait on you, how many agents are working, and the cost today,
+  summed over your projects.
+- **A full card per added project**, ordered by how much it needs you. Each says ONE state in words:
+  - **Waiting on you**: a session stopped for your permission or a reply, or a flow has an open question. A
+    project with an open question and no session open still waits on you.
+  - **Stuck**: a flow is marked blocked, or flows are open and no agent has moved for 30 minutes.
+  - **Working**: at least one agent is busy.
+  - **Idle**: agents are online and nothing is busy.
+  - **Offline**: no session is open.
+
+  Under it: the agents online and working, the latest action with how long ago it was, in the dashboard's short
+  form (`now`, `3m`, `2h`, `5d`), then, smaller, **Done** (flows finished today and in the last 7 days, pull
+  requests opened in 7 days, flows still open) and **Cost (estimate)** (today and 7 days: the dashboard's own paid
+  turns plus the agents' tokens at your price table; the two parts are in the hover text and are also read out by
+  a screen reader). Solo walkthroughs are counted apart, never in the flow figures.
+- **A small card per folder the dashboard only noticed** (a live Claude session in a folder that is not a
+  project), under **Also running on this machine**, with **Add as project**. Nothing is recorded for a folder
+  until it is added, so it has no figures. A noticed folder whose live sessions all belong to an added project is
+  left out, so the same sessions never show twice.
+- The watched project's card says `watched` and **Open** goes to its Agents page. Any other says `not watched`
+  and offers **Switch to this project**, the same switch (and restart) as the Project menu.
+
+**What a card of a project that is not watched cannot show.** Solo walkthroughs and relay records are written only
+for the watched project. For another project you see what its agents recorded themselves with the `flow` commands,
+its live sessions, its waits and its cost. A quiet `not watched` card is not proof that nothing happened.
+
+**How it reads.** `GET /api/all-projects` (GET and HEAD only) answers a round the server builds every 10 seconds
+and keeps in memory, so opening the page costs nothing. Each project is read through a lens
+(`project-lens.mjs`) that has no write function at all: a test fails if one is ever added. A project that cannot
+be read keeps its last card with `as of` and the time; one whose data folder is missing says so in one line; the
+others carry on. The page refreshes every 10 seconds and replaces only the cards that changed.
+
+**The one file it writes.** Counting agent tokens means reading session files that run past 100 MB, so each
+project other than the watched one gets a token index, `data/lens-cache/<project id>-tokens.json`: in the
+dashboard's own data folder, never in a project's. It is a cache; deleting `data/lens-cache` only costs a
+recount. Until a project's first count ends its card says `counting`. The watched project uses the index
+Pipeline tokens already keeps.
+
+**A finished flow is counted** at the newest pass it records (QA, Security or Senior), else at its last update.
+The scorecard's own time needs the project's pipeline, which is only built for the watched project, so the two can
+differ by a flow for a project that is not watched.
+
+Zooming into a project, down to one agent's steps, is the next part and is not built yet.
 
 ### Tickets (#/tickets)
 
@@ -2303,6 +2353,16 @@ new sign-in. Replies written before the first phone message are never shown, nor
 deployed or live, and no settings change, until you confirm at the PC. There is no delete, archive,
 settings, rules, config, Finish without Senior, Send or Generate on the phone. An answer and a message each go
 through the answer relay's short paid turn on your PC, a few cents each (`phone` in Spend today for messages).
+
+**Every project on the phone.** The **Projects** tab shows the same cards as the All projects page: each added
+project's state, its agents, its latest action, what got done and what it cost, then the folders the PC only
+noticed, under **Also running on this PC** (`GET /phone/api/projects`, read only, phone-projects.mjs). It is cut
+for a small screen on the PC before it is sent, and three things never reach the phone: a noticed folder's path, a
+command's result, and any raw line of a session. The latest action is its short label only: what the agent ran or
+opened (`Bash npm test`), so it can name a file or a command, cut to 80 characters. Beside it is the time it
+happened (`14:01` today, a date such as `22 Dec` on another day), not how long ago. At most 20 projects and 20
+folders are shown; a last line says how many more are on the PC. There is nothing to press: no
+Switch (it would restart the PC's server) and no Add as project.
 
 **Reading a pull request on the phone.** A tap on an open pull request (the Agents tab list, or a flow sheet)
 opens it in a sheet on the phone: its title, `repo #number`, Open or Draft, the branch going into the base, who
