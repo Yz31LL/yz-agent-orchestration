@@ -177,11 +177,15 @@
         // when the new cursor is higher), or the cursor went backwards. What is on screen belongs to the old
         // numbering, so it is dropped and the newest page is read once more, without a cursor. ONCE: `again` stops
         // a second round, whatever comes back.
-        if (!fresh && !again && (epoch !== a.epoch || cursor < a.cursor)) {
+        // reset is read again too: more changed than one answer holds, and the answer is the newest 200 of what
+        // CHANGED, not the newest page. An old call whose result just landed can ride in front of it with the
+        // unchanged steps after it left out, which would show as a gap among the oldest lines.
+        if (!fresh && !again && (epoch !== a.epoch || cursor < a.cursor || d.reset === true)) {
           Object.assign(a, { steps: [], cursor: 0, epoch: '' })
           return loadSteps(true)
         }
-        // reset: more changed than one answer holds, so this answer is the newest page and the list starts from it
+        // a page asked for without a cursor is the newest page: the list starts from it (reset is here only for
+        // an answer that says so anyway; a read without a cursor never does)
         const restart = fresh || d.reset === true
         const merged = mergeSteps(restart ? [] : a.steps, d.steps)
         // earlier steps exist when the first page said so (a later page always has older steps before it), or when

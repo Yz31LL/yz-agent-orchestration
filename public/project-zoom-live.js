@@ -243,6 +243,10 @@
       return
     }
     if (mine !== token || r.status !== 200 || state !== was) return
+    // ⚠️ answered under ANOTHER numbering (the server started again, or read the file afresh, before this page's next
+    // read): these steps are numbered by another scan, so none of them goes above the ones on the page. The page's
+    // own read is made at once: it sees the new epoch and starts the list again (a read on its way already will).
+    if (epochOf(r.json) !== state.epoch) return loadSteps()
     const list = listEl()
     const steps = (Array.isArray(r.json.steps) ? r.json.steps : []).filter(s => s && Number.isFinite(s.seq) && s.seq < state.earliest)
     const anchor = list?.firstElementChild
