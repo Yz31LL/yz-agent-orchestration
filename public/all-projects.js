@@ -16,6 +16,8 @@
 // NO FLICKER: a refresh replaces only the cards whose markup changed (parts, sameOrder), so scroll and focus stay.
 // An age under a minute says `just now`, so a working card is not redrawn every round.
 // Everything from a project (names, the latest step, problem lines) is escaped before it is drawn.
+// The cost split (dashboard turns vs agent tokens) is both hover text and hidden text (class `ap-sr`, styled in
+// all-projects.css), so keyboard, touch and screen reader users get it too.
 //
 //   PURE, for the tests: WORDS, ageText, money, clock, cardHtml, noticedHtml, stripHtml, parts, pageHtml, sameOrder
 //   AllProjects.open() / close()   from the shell
@@ -59,7 +61,7 @@
     if (!cost || cost.counting) return '<dd>counting</dd>'
     const p = cost.parts || {}
     const said = `Today: ${money(p.turnsToday)} the dashboard, ${money(p.agentsToday)} the agents. 7 days: ${money(p.turnsWeek)} the dashboard, ${money(p.agentsWeek)} the agents.`
-    return `<dd title="${esc(said)}">${money(cost.today)} today · ${money(cost.week)} in 7 days</dd>`
+    return `<dd title="${esc(said)}">${money(cost.today)} today · ${money(cost.week)} in 7 days <span class="ap-sr">${esc(said)}</span></dd>`
   }
 
   /** Pure: one added project's card. */

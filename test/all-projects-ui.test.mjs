@@ -62,6 +62,7 @@ test('a full card: name, tag, state in words, right now, latest step, done and c
   assert.match(h, /Cost \(estimate\)/)
   assert.match(h, /\$2\.30 today · \$11\.30 in 7 days/)
   assert.match(h, /title="Today: \$0\.30 the dashboard, \$2\.00 the agents\. 7 days: \$1\.30 the dashboard, \$10\.00 the agents\."/)
+  assert.match(h, /<span class="ap-sr">Today: \$0\.30 the dashboard, \$2\.00 the agents\. 7 days: \$1\.30 the dashboard, \$10\.00 the agents\.<\/span><\/dd>/) // the split is read out, never hover only
   assert.ok(!h.includes('<v2>') && !h.includes('<test>') && !h.includes('<2>'))
 })
 
@@ -95,6 +96,7 @@ test('cost still being counted says counting where the figure goes', () => {
   const h = A.cardHtml(card({ cost: { today: 0.3, week: 1.3, counting: true, parts: { turnsToday: 0.3, turnsWeek: 1.3, agentsToday: null, agentsWeek: null } } }), NOW)
   assert.match(h, /<dd[^>]*>counting<\/dd>/)
   assert.ok(!h.includes('$0.30 today'))
+  assert.ok(!h.includes('ap-sr'))
 })
 
 test('a card read earlier says as of and the time; a broken card shows its lines instead of figures', () => {
