@@ -14,12 +14,13 @@
 // any other card offers the switch.
 //
 // NO FLICKER: a refresh replaces only the cards whose markup changed (parts, sameOrder), so scroll and focus stay.
-// An age under a minute says `just now`, so a working card is not redrawn every round.
+// An age is short and comes from Shell.ago (shell.js): under a minute it reads `now`, so a working card is not
+// redrawn every round.
 // Everything from a project (names, the latest step, problem lines) is escaped before it is drawn.
 // The cost split (dashboard turns vs agent tokens) is both hover text and hidden text (class `ap-sr`, styled in
 // all-projects.css), so keyboard, touch and screen reader users get it too.
 //
-//   PURE, for the tests: WORDS, ageText, money, clock, cardHtml, noticedHtml, stripHtml, parts, pageHtml, sameOrder
+//   PURE, for the tests: WORDS, money, clock, cardHtml, noticedHtml, stripHtml, parts, pageHtml, sameOrder
 //   AllProjects.open() / close()   from the shell
 ;(() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -30,16 +31,6 @@
 
   /** The five states, in the words the page says. */
   const WORDS = Object.freeze({ waiting: 'Waiting on you', stuck: 'Stuck', working: 'Working', idle: 'Idle', offline: 'Offline' })
-
-  /** Pure: how long ago, in whole units; under a minute (and a clock a little ahead) is `just now`. */
-  function ageText(at, now) {
-    if (typeof at !== 'number' || !Number.isFinite(at)) return ''
-    const s = Math.round((now - at) / 1000)
-    if (s < 60) return 'just now'
-    if (s < 3600) return `${Math.floor(s / 60)} min ago`
-    if (s < 86_400) return `${Math.floor(s / 3600)} h ago`
-    return `${Math.floor(s / 86_400)} d ago`
-  }
 
   /** Pure: dollars and cents. */
   const money = usd => `$${num(usd).toFixed(2)}`
@@ -75,8 +66,9 @@
     if (c.broken) return `${open}${foot}</article>`
     const online = num(c.online)
     const nowLine = online > 0 ? `${plural(online, 'agent')} online, ${working(num(c.busy))}` : 'No agent online'
-    const age = c.latest ? ageText(c.latest.at, now) : ''
-    const latest = c.latest ? `<p class="ap-latest">${esc(c.latest.agent)}: ${esc(c.latest.text)}${age ? ` <span class="ap-age">${esc(age)}</span>` : ''}</p>` : ''
+    // ⚠️ Shell.ago (shell.js, THE one relative-time helper) takes a date string; latest.at is milliseconds.
+    const when = c.latest && typeof c.latest.at === 'number' && Number.isFinite(c.latest.at) ? window.Shell.ago(new Date(c.latest.at).toISOString(), now) : ''
+    const latest = c.latest ? `<p class="ap-latest">${esc(c.latest.agent)}: ${esc(c.latest.text)}${when ? ` <span class="ap-age">${esc(when)}</span>` : ''}</p>` : ''
     const d = c.done || {}
     const solo = num(d.solo) > 0 ? `<span class="ap-solo">${plural(num(d.solo), 'solo walkthrough')} running</span>` : ''
     const done = `${num(d.today)} today · ${num(d.week)} in 7 days · ${plural(num(d.prs), 'pull request')} · ${num(d.open)} open`
@@ -125,6 +117,128 @@
   /** Pure: two lists of [id, html] hold the same ids in the same order. */
   const sameOrder = (a, b) => a.length === b.length && a.every((x, i) => x[0] === b[i][0])
 
-  window.AllProjects = { WORDS, ageText, money, clock, cardHtml, noticedHtml, stripHtml, parts, pageHtml, sameOrder }
+  window.AllProjects = { WORDS, money, clock, cardHtml, noticedHtml, stripHtml, parts, pageHtml, sameOrder }
   if (!window.document) return
+
+  // ═══ live ═══
+
+  const doc = window.document
+  const POLL_MS = 10_000
+  const root = () => doc.getElementById('projectsView')
+  let data = null // the last answer
+  let failedAt = null // when a read first failed, null while reads work
+  let drawn = null // the parts on the page now
+  let waitShown = null // the waiting line on the page now (before the first answer), so it is not written again
+  let timer = null
+  let token = 0 // a read that comes back after the page closed is dropped
+
+  /** The button that has the focus, as [attribute, value], so it can have it back after its card is redrawn. */
+  function focusKey() {
+    const b = doc.activeElement
+    if (!b || !root()?.contains(b)) return null
+    for (const name of ['apSwitch', 'apAdd']) if (b.dataset?.[name] !== undefined) return [name, b.dataset[name]]
+    return null
+  }
+  function refocus(key) {
+    if (!key) return
+    const sel = key[0] === 'apSwitch' ? '[data-ap-switch]' : '[data-ap-add]'
+    ;[...root().querySelectorAll(sel)].find(b => b.dataset[key[0]] === key[1])?.focus({ preventScroll: true })
+  }
+  const nodeOf = html => {
+    const t = doc.createElement('template')
+    t.innerHTML = html
+    return t.content.firstElementChild
+  }
+  /** Replace only the children whose markup changed; the lists hold the same ids in the same order. */
+  function patch(grid, before, after) {
+    if (!grid) return
+    after.forEach((part, i) => {
+      if (part[1] !== before[i][1]) grid.children[i]?.replaceWith(nodeOf(part[1]))
+    })
+  }
+
+  // ⚠️ The strip's "as of" line and the waiting line are role="status": a node written again is read out again, so
+  // markup that did not change is never rewritten (a screen reader would hear it every 10 seconds otherwise).
+  function paint() {
+    const el = root()
+    if (!el) return
+    const now = Date.now()
+    const next = parts(data, now, failedAt)
+    const ready = !!data?.builtAt
+    const key = focusKey()
+    const grid = el.querySelector('[data-ap-grid]')
+    if (!ready || !drawn || !grid || !sameOrder(drawn.cards, next.cards) || !sameOrder(drawn.noticed, next.noticed)) {
+      const html = pageHtml(data, now, failedAt)
+      if (ready || html !== waitShown) {
+        const keep = ready && drawn && drawn.strip === next.strip ? el.querySelector('[data-ap-strip]') : null
+        el.innerHTML = html
+        if (keep) el.querySelector('[data-ap-strip]')?.replaceWith(keep) // the cards moved, the strip did not
+      }
+      waitShown = ready ? null : html
+    } else {
+      if (drawn.strip !== next.strip) el.querySelector('[data-ap-strip]')?.replaceWith(nodeOf(next.strip))
+      patch(grid, drawn.cards, next.cards)
+      patch(el.querySelector('[data-ap-noticed-grid]'), drawn.noticed, next.noticed)
+    }
+    drawn = ready ? next : null
+    refocus(key)
+    window.Shell?.setTitle('All projects', 'projects', ready ? data.projects.length : undefined)
+    const waiting = ready ? num(data.totals?.waiting) : 0
+    window.Shell?.setStatus(waiting > 0 ? `<b>${waiting}</b> waiting on you` : '')
+  }
+
+  async function load() {
+    const mine = token
+    try {
+      const r = await fetch('/api/all-projects', { cache: 'no-store' })
+      if (!r.ok) throw new Error(String(r.status))
+      const j = await r.json()
+      if (mine !== token) return
+      data = j
+      failedAt = null
+    } catch {
+      if (mine !== token) return
+      failedAt = failedAt ?? Date.now()
+    }
+    paint()
+  }
+
+  function onClick(e) {
+    const sw = e.target.closest?.('[data-ap-switch]')
+    if (sw) {
+      const p = (data?.projects || []).find(c => c.id === sw.dataset.apSwitch)
+      if (p) window.ProjectMenu?.switchTo?.({ id: p.id, name: p.name })
+      return
+    }
+    const add = e.target.closest?.('[data-ap-add]')
+    if (add) {
+      const n = (data?.noticed || []).find(x => x.key === add.dataset.apAdd)
+      if (n) window.DetectAdd?.open?.({ key: n.key, name: n.name, folder: n.folder })
+    }
+  }
+
+  let bound = false
+  function open() {
+    const el = root()
+    if (el && !bound) {
+      el.addEventListener('click', onClick)
+      bound = true
+    }
+    token++
+    drawn = null
+    waitShown = null
+    paint()
+    load()
+    window.clearInterval(timer)
+    timer = window.setInterval(load, POLL_MS)
+  }
+  function close() {
+    token++
+    window.clearInterval(timer)
+    timer = null
+    drawn = null
+  }
+
+  window.AllProjects.open = open
+  window.AllProjects.close = close
 })()

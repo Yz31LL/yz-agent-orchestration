@@ -5,7 +5,7 @@
 //
 // Routes: #/ Flows (the landing page: every request is a flow), #/flows (the same page, so old links
 // keep working), #/home Home, #/qa[/<flow id>], #/generators[?tool=standup], #/tickets, #/timeline, #/agents, #/subagents,
-// #/glossary, #/settings, #/archive (the flow archive), #/learn, #/evaluation, #/agent/<id>[/<sub>]. Old links redirect (#/factory → #/tickets,
+// #/glossary, #/settings, #/archive (the flow archive), #/projects (every project at once), #/learn, #/evaluation, #/agent/<id>[/<sub>]. Old links redirect (#/factory → #/tickets,
 // #/flow → #/timeline, #/script and #/brainstorming → #/generators, a query kept) and anything unknown goes to the landing page.
 // A page route may carry a query, `#/flows?flow=dark-mode&at=hand`, handed to the page as params.query (an
 // object of strings): a link that opens a page in a given state (archive-page.js, flows-page.js, human-review.js).
@@ -16,12 +16,15 @@
 ;(() => {
   const VIEWS = ['home', 'flows', 'qa', 'script', 'tickets', 'timeline', 'agents', 'subagents', 'glossary', 'settings', 'archive', 'agent']
   VIEWS.push('bank') // the Orchestration bank (bank-page.js): #/bank, #/bank/<id>, #/bank/<id>/use
+  VIEWS.push('projects') // All projects (all-projects.js): #/projects, every project on this machine at once
   VIEWS.push('lessons') // the Lessons page (quality-lessons-page.js): #/lessons[?area=tests|edit=<candidate>]
   VIEWS.push('routing') // the Routing page (routing-page.js): #/routing, #/routing?flow=<id>
   VIEWS.push('learn') // Learn (learn-page.js): #/learn[?run=<id>], retrospectives and a verdict on every rule change
   VIEWS.push('evaluation') // Evaluation (evaluation-page.js): #/evaluation, how far the numbers can be trusted and the full pipeline score, time and tokens
   VIEWS.push('suggestions', 'health') // Master's insight (insight-pages.js): #/suggestions[?id=<id>] and #/health, the watchdog
   // Their rail links, by group and by name (rail-groups.js decides the rest; a new page adds its link the same way).
+  // All projects: four tiles (every project at once), after Home.
+  window.RailGroups?.add('work', { view: 'projects', href: '#/projects', label: 'All projects', icon: '<path d="M4 4.5h6.5V11H4Z"/><path d="M13.5 4.5H20V11h-6.5Z"/><path d="M4 13.5h6.5V20H4Z"/><path d="M13.5 13.5H20V20h-6.5Z"/>' }, { after: 'home' })
   // The bank: three stacked layers (saved ways of working), after Subagents.
   window.RailGroups?.add('agents', { view: 'bank', href: '#/bank', label: 'Orchestration bank', icon: '<path d="m12 3.5 8.5 4.25L12 12 3.5 7.75Z"/><path d="m3.5 12 8.5 4.25L20.5 12"/><path d="m3.5 16.25 8.5 4.25 8.5-4.25"/>' }, { after: 'subagents' })
   // Routing: a signpost, one way splitting in two (who gets a task), after the bank.
@@ -171,6 +174,7 @@
   const SECTION = { home: 'home', flows: 'flowsView', qa: 'qaView', script: 'scriptView', tickets: 'factoryView', timeline: 'flowView', agents: 'agentsView', subagents: 'subagentsView', glossary: 'glossaryView', settings: 'settingsView', archive: 'archiveView', agent: 'agentView' }
   const PAGE = { flows: 'FlowsPage', qa: 'QaPage', script: 'ScriptPage', tickets: 'FactoryView', timeline: 'FlowView', agents: 'AgentsPage', subagents: 'SubagentsPage', glossary: 'GlossaryPage', settings: 'SettingsPage', archive: 'ArchivePage', agent: 'AgentView' }
   Object.assign(TITLE, { bank: 'Orchestration bank' }), Object.assign(SECTION, { bank: 'bankView' }), Object.assign(PAGE, { bank: 'BankPage' })
+  Object.assign(TITLE, { projects: 'All projects' }), Object.assign(SECTION, { projects: 'projectsView' }), Object.assign(PAGE, { projects: 'AllProjects' })
   Object.assign(TITLE, { lessons: 'Lessons' }), Object.assign(SECTION, { lessons: 'lessonsView' }), Object.assign(PAGE, { lessons: 'QualityLessons' })
   Object.assign(TITLE, { routing: 'Routing' }), Object.assign(SECTION, { routing: 'routingView' }), Object.assign(PAGE, { routing: 'RoutingPage' })
   Object.assign(TITLE, { learn: 'Learn' }), Object.assign(SECTION, { learn: 'learnView' }), Object.assign(PAGE, { learn: 'LearnPage' })

@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public')
 const read = f => fs.readFileSync(path.join(PUBLIC, f), 'utf8')
 const w = {}
-vm.runInNewContext(read('all-projects.js'), { window: w })
+const ctx = { window: w }
+for (const f of ['shell.js', 'all-projects.js']) vm.runInNewContext(read(f), ctx) // the card's age comes from Shell.ago
 const A = w.AllProjects
 
 const NOW = new Date(2026, 11, 23, 14, 5).getTime()
@@ -29,15 +30,16 @@ test('the five states have their exact words', () => {
   assert.deepEqual({ ...A.WORDS }, { waiting: 'Waiting on you', stuck: 'Stuck', working: 'Working', idle: 'Idle', offline: 'Offline' })
 })
 
-test('an age is said in whole units, and under a minute is just now (so a card does not change every round)', () => {
-  assert.equal(A.ageText(NOW - 40_000, NOW), 'just now')
-  assert.equal(A.ageText(NOW - 60_000, NOW), '1 min ago')
-  assert.equal(A.ageText(NOW - 59 * 60_000, NOW), '59 min ago')
-  assert.equal(A.ageText(NOW - 3 * 3_600_000, NOW), '3 h ago')
-  assert.equal(A.ageText(NOW - 2 * 86_400_000, NOW), '2 d ago')
-  assert.equal(A.ageText(NOW + 5000, NOW), 'just now') // a clock a little ahead is not a negative age
-  assert.equal(A.ageText(null, NOW), '')
-  assert.equal(A.ageText(NaN, NOW), '')
+test('the latest step says its age the short way, from Shell.ago (under a minute is now, so a card does not change every round)', () => {
+  const at = at => A.cardHtml(card({ latest: { agent: 'Agent 2', text: 'Bash npm test', at } }), NOW)
+  assert.match(at(NOW - 200_000), /Agent 2: Bash npm test <span class="ap-age">3m<\/span><\/p>/)
+  assert.match(at(NOW - 20_000), /Agent 2: Bash npm test <span class="ap-age">now<\/span><\/p>/)
+  for (const t of [null, NaN, 'soon']) {
+    assert.match(at(t), /Agent 2: Bash npm test<\/p>/, String(t))
+    assert.doesNotMatch(at(t), /ap-age/, String(t))
+  }
+  assert.doesNotMatch(A.cardHtml(card({ latest: null }), NOW), /ap-latest/)
+  assert.equal(A.ageText, undefined, 'no relative-time helper of its own (test/copy.test.mjs)')
 })
 
 test('money is dollars and cents; a time is the local hour and minute', () => {
@@ -56,7 +58,7 @@ test('a full card: name, tag, state in words, right now, latest step, done and c
   assert.match(h, /<span class="ap-tag">watched<\/span>/)
   assert.match(h, /<p class="ap-state ap-working">.*Working<\/p>/)
   assert.match(h, /2 agents online, 1 working/)
-  assert.match(h, /Agent &lt;2&gt;: Bash npm &lt;test&gt;.*3 min ago/)
+  assert.match(h, /Agent &lt;2&gt;: Bash npm &lt;test&gt;.*3m/)
   assert.match(h, /2 today · 3 in 7 days · 1 pull request · 2 open/)
   assert.match(h, /1 solo walkthrough running/)
   assert.match(h, /Cost \(estimate\)/)
@@ -159,4 +161,47 @@ test('sameOrder compares the ids of two lists of parts', () => {
   assert.equal(A.sameOrder([['a', 'x'], ['b', 'y']], [['b', 'y'], ['a', 'x']]), false)
   assert.equal(A.sameOrder([['a', 'x']], [['a', 'x'], ['b', 'y']]), false)
   assert.equal(A.sameOrder([], []), true)
+})
+
+// ═══ its place in the shell ═══
+
+const shellWindow = {}
+const shellCtx = { window: shellWindow }
+for (const f of ['rail-groups.js', 'shell.js']) vm.runInNewContext(read(f), shellCtx) // as index.html loads them
+const resolve = h => JSON.parse(JSON.stringify(shellWindow.Shell.resolve(h)))
+
+test('#/projects is the All projects view, with ONE rail link, in Work after Home', () => {
+  assert.equal(resolve('#/projects').view, 'projects')
+  assert.equal(resolve('#/projects').redirect, null)
+  const link = shellWindow.RailGroups.linkFor('projects')
+  assert.equal(link.label, 'All projects')
+  assert.equal(link.href, '#/projects')
+  const work = [...shellWindow.RailGroups.groups().find(g => g.id === 'work').entries.map(e => e.view)] // out of the vm's realm, for deepEqual
+  assert.deepEqual(work.slice(0, 2), ['home', 'projects'])
+})
+
+test('index.html has the section, the stylesheet and the script, and the page object opens and closes', () => {
+  const html = read('index.html')
+  assert.match(html, /<section id="projectsView" aria-label="All projects" hidden><\/section>/)
+  assert.match(html, /<link rel="stylesheet" href="all-projects\.css">/)
+  assert.match(html, /<script src="all-projects\.js"><\/script>/)
+  assert.ok(html.indexOf('detect-add.js') < html.indexOf('all-projects.js'), 'Add as project is on the page before the page that offers it')
+  const src = read('all-projects.js')
+  assert.match(src, /window\.AllProjects\.open = open/)
+  assert.match(src, /window\.AllProjects\.close = close/)
+  assert.match(read('shell.js'), /projects: 'AllProjects'/)
+  assert.match(read('shell.js'), /projects: 'projectsView'/)
+})
+
+test('the live half only reads: one GET address, and no write of any kind', () => {
+  const src = read('all-projects.js')
+  assert.deepEqual([...src.matchAll(/fetch\(([^)]*)\)/g)].map(m => m[1]), ["'/api/all-projects', { cache: 'no-store' }"])
+  assert.ok(!/method:\s*'(POST|PUT|DELETE|PATCH)'/.test(src))
+})
+
+test('the stylesheet styles every state, with a word beside every colour', () => {
+  const css = read('all-projects.css')
+  for (const state of ['waiting', 'stuck', 'working', 'idle', 'offline']) assert.ok(css.includes(`.ap-${state}`), state)
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css), 'colours come from the theme tokens, so light and dark both work')
+  assert.match(css, /\.ap-sr \{[^}]*clip: rect\(0 0 0 0\)/, 'the hidden cost split is visually hidden, not hover-only')
 })

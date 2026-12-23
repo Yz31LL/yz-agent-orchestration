@@ -1,5 +1,5 @@
 // The Project menu (projects-routes.mjs), at the top of the rail: the project the dashboard shows now, with a
-// chevron and, under it, the orchestration it last took from the bank. Opening it lists the projects (the current
+// chevron and, under it, the orchestration it last took from the bank. Opening it starts with All projects (the page of every project at once, #/projects), then lists the projects (the current
 // one checked) and ends with "Add a project…" and "Rename or remove…". Choosing another project switches the
 // WHOLE dashboard: the server restarts with it, and this page shows "Switching to <name>…", waits for the server
 // to answer with the new project (a new bootId), and reloads itself; after 45 seconds it says plainly what to do.
@@ -40,7 +40,8 @@
       `<span class="pm-tick" aria-hidden="true">${p.current ? '<svg viewBox="0 0 12 12" focusable="false"><path d="m2.5 6.3 2.3 2.3 4.7-5"/></svg>' : ''}</span>` +
       `<span class="pm-item-text"><span class="pm-item-name" data-usage-project="${esc(p.id)}">${esc(p.name)}</span>` +
       `<span class="pm-item-sub">${p.orchestration ? `Orchestration: ${esc(p.orchestration.name)}` : esc(p.repo)}</span></span></button>`).join('')
-    return `${items}<div class="pm-sep" role="separator"></div>` +
+    return '<button type="button" role="menuitem" class="pm-item pm-action" data-pm-all><span class="pm-tick" aria-hidden="true"></span><span class="pm-item-text">All projects</span></button>' +
+      `<div class="pm-sep" role="separator"></div>${items}<div class="pm-sep" role="separator"></div>` +
       '<button type="button" role="menuitem" class="pm-item pm-action" data-pm-add><span class="pm-tick" aria-hidden="true"></span><span class="pm-item-text">Add a project…</span></button>' +
       '<button type="button" role="menuitem" class="pm-item pm-action" data-pm-manage><span class="pm-tick" aria-hidden="true"></span><span class="pm-item-text">Rename or remove…</span></button>'
   }
@@ -222,6 +223,9 @@
       const p = data.projects.find(x => x.id === it.dataset.pmProject)
       closeMenu()
       if (p && !p.current) switchTo(p)
+    } else if (it.hasAttribute('data-pm-all')) {
+      closeMenu(false) // the page takes over: focus is not sent back to the button
+      window.location.hash = '#/projects'
     } else if (it.hasAttribute('data-pm-add')) openDialog('add')
     else if (it.hasAttribute('data-pm-manage')) openDialog('manage')
   })

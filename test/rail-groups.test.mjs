@@ -41,7 +41,7 @@ test('the rail has four groups in order, Work, Agents, Quality and History, each
   assert.deepEqual(groups.map(g => g.id), ['work', 'agents', 'quality', 'history'])
   assert.deepEqual(groups.map(g => g.label), ['Work', 'Agents', 'Quality', 'History'])
   assert.deepEqual(groups.map(views), [
-    ['home', 'flows', 'tickets', 'script'],
+    ['home', 'projects', 'flows', 'tickets', 'script'],
     ['agents', 'subagents', 'bank', 'routing', 'health'],
     ['qa', 'lessons', 'learn', 'evaluation', 'suggestions'],
     ['timeline', 'archive', 'glossary'],
@@ -188,7 +188,7 @@ test('the shell draws the rail from RailGroups and appends no link of its own', 
   const shell = read('shell.js')
   assert.match(shell, /<nav class="rail-nav" aria-label="Pages">\$\{R\.navHtml\(R\.groups\(\)\)\}<\/nav>/)
   assert.doesNotMatch(shell, /insertAdjacentHTML/, 'nothing is appended to the rail after it is drawn')
-  for (const [view, group, after] of [['bank', 'agents', 'subagents'], ['routing', 'agents', 'bank'], ['lessons', 'quality', 'qa'], ['learn', 'quality', 'lessons'], ['evaluation', 'quality', 'learn']]) {
+  for (const [view, group, after] of [['projects', 'work', 'home'], ['bank', 'agents', 'subagents'], ['routing', 'agents', 'bank'], ['lessons', 'quality', 'qa'], ['learn', 'quality', 'lessons'], ['evaluation', 'quality', 'learn']]) {
     assert.match(shell, new RegExp(`RailGroups\\?\\.add\\('${group}', \\{ view: '${view}'[^\\n]*\\{ after: '${after}' \\}\\)`), view)
   }
 })
