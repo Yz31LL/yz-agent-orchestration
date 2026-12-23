@@ -59,6 +59,7 @@ import { writeAtomic } from './atomic-write.mjs'
 import { SIGNOFF_MAX, validateSignoff } from './completed.mjs'
 import { DIAGRAM_KINDS, DIAGRAM_MAX } from './diagram-text.mjs'
 import { hasBefore, validateChange } from './flow-change.mjs'
+import { PAGE_OUTPUT, validatePage } from './flow-page.mjs'
 import { mergeReady, validateSend } from './flow-merge.mjs'
 import { keepPlan, validatePlan } from './flow-plan.mjs'
 import { keepQa, validateQa } from './flow-qa.mjs'
@@ -219,12 +220,13 @@ export const CHANGE_KINDS = ['commit', 'diff']
 export const SUMMARY_MAX = 4000
 export const LINE_MAX = 500
 /**
- * The fields of `output` owned by the server, never by an agent: `requestedAt` (the user pressed
+ * The fields of `output` owned by the server, never by an agent's `flow write`: `requestedAt` (the user pressed
  * Request test steps), `requestSentAt` and `requestError` (what the relay made of it, see
- * relay.mjs), and `pr` (the pull request the user's Send opened, pr-routes.mjs).
+ * relay.mjs), `pr` (the pull request the user's Send opened, pr-routes.mjs), and a page's record and
+ * its request stamps (flow-page.mjs PAGE_OUTPUT: only `flow page` and the request route write them).
  * mergeKeepingAnswers takes them from the stored file only.
  */
-export const SERVER_OUTPUT = ['requestedAt', 'requestSentAt', 'requestError', 'pr']
+export const SERVER_OUTPUT = ['requestedAt', 'requestSentAt', 'requestError', 'pr', ...PAGE_OUTPUT]
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const boundedText = (v, max) => isText(v) && v.length <= max
 const SHA_REF = /^[0-9a-f]{7,40}$/i
@@ -286,6 +288,7 @@ function validateOutput(out, flowId) {
   if (out.story !== undefined) problems.push(...validateStory(out.story))
   for (const key of ['requestedAt', 'requestSentAt']) if (out[key] != null && !isText(out[key])) problems.push(`output.${key} must be null or a time`)
   if (out.requestError != null && !boundedText(out.requestError, 300)) problems.push('output.requestError must be null or text of at most 300 characters')
+  problems.push(...validatePage(out)) // the agent's page and the request for one (flow-page.mjs)
   return problems
 }
 
