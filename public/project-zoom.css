@@ -1,0 +1,53 @@
+/* The zoom pages of All projects (public/project-zoom.js): one project, one flow, one agent's steps and the raw
+   line behind a step. Colours are the theme's own tokens (styles.css), so light and dark both work, and a state is
+   never colour alone: every chip says its word. Shares .ap-btn, .ap-state, .ap-figs and .ap-problem with
+   all-projects.css. */
+.pz-page { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 24px; max-width: 1100px; }
+.pz-crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); }
+.pz-crumbs [aria-current] { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.pz-sep { color: var(--muted); }
+.pz-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+.pz-readonly { margin: 0; font-size: 13px; color: var(--muted); }
+.pz-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.pz-title { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.pz-h { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.pz-h2 { margin: 6px 0 0; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.pz-figs { border-top: 0; padding-top: 0; }
+.pz-muted { color: var(--muted); }
+.pz-page > p { margin: 0; font-size: 13px; }
+.pz-meta { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.pz-text { font-size: 13.5px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pz-list, .pz-nodes, .pz-story, .pz-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pz-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.pz-row-name { font-weight: 600; overflow-wrap: anywhere; }
+.pz-latest { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.pz-chip { font: 11.5px var(--mono); padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); white-space: nowrap; }
+.pz-busy, .pz-st-done, .pz-ns-done { color: var(--ok); border-color: var(--ok); }
+.pz-waiting, .pz-ns-doing { color: var(--warn); border-color: var(--warn); }
+.pz-st-blocked, .pz-ns-blocked, .pz-failed { color: var(--bad); border-color: var(--bad); }
+.pz-node { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 6px 2px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.pz-node-title { overflow-wrap: anywhere; }
+.pz-answer { flex-basis: 100%; font-size: 13px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pz-story li { padding: 4px 2px; font-size: 13.5px; overflow-wrap: anywhere; }
+.pz-top { min-height: 4px; }
+.pz-top:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pz-step { border-bottom: 1px solid var(--line); padding: 6px 2px; }
+.pz-line { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; font-size: 13.5px; }
+.pz-time { font: 11.5px var(--mono); color: var(--muted); }
+.pz-who { grid-column: 2; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.pz-words { grid-column: 2; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.pz-label { grid-column: 2; font: 12.5px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.pz-res { grid-column: 2; font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; border: 0; }
+.pz-res.pz-failed { color: var(--bad); }
+.pz-rawbtn { grid-column: 3; grid-row: 1; font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.pz-rawbtn:hover { background: var(--inset); color: var(--ink); }
+.pz-rawbtn:focus-visible, .pz-pre:focus-visible, .pz-page a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pz-rawbox { margin: 8px 0 4px 54px; }
+.pz-rawh { margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+/* the raw line scrolls on its own, so a 256 KB line never makes the page that long */
+.pz-pre { margin: 0; max-height: 360px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--inset); font: 12px/1.5 var(--mono); color: var(--ink); white-space: pre; tab-size: 2; }
+@media (max-width: 720px) {
+  .pz-line { grid-template-columns: 40px minmax(0, 1fr); }
+  .pz-rawbtn { grid-column: 2; grid-row: auto; justify-self: start; }
+  .pz-rawbox { margin-left: 0; }
+}
