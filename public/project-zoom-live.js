@@ -214,8 +214,11 @@
       if (first || !!j.unread !== state.unread || !!j.session?.ended !== state.ended) {
         // the frame is drawn on the first read, and again only when the session ended or became readable
         const kept = first ? [] : [...state.lines.keys()]
-        el.innerHTML = Z.stepsFrame({ project: j.project, session: j.session, unread: j.unread, more: first ? j.more : state.more, cutOff: first ? j.cutOff : state.cutOff })
-        state = { ready: true, cursor: first || !j.unread ? cursor : state.cursor, epoch: first ? epochOf(j) : state.epoch, earliest: first ? j.earliest ?? null : state.earliest, more: first ? !!j.more : state.more, cutOff: first ? !!j.cutOff : state.cutOff, unread: !!j.unread, ended: !!j.session?.ended, lines: new Map(), steps: first ? [] : state.steps }
+        // a session that ends while its page is open keeps the name the page showed: the PC can only know less
+        // about it now (the name in its file, or none). A page opened on an ended session shows what the PC found.
+        const session = !first && j.session?.ended && state.name ? { ...j.session, name: state.name } : j.session
+        el.innerHTML = Z.stepsFrame({ project: j.project, session, unread: j.unread, more: first ? j.more : state.more, cutOff: first ? j.cutOff : state.cutOff })
+        state = { ready: true, cursor: first || !j.unread ? cursor : state.cursor, epoch: first ? epochOf(j) : state.epoch, earliest: first ? j.earliest ?? null : state.earliest, more: first ? !!j.more : state.more, cutOff: first ? !!j.cutOff : state.cutOff, unread: !!j.unread, ended: !!j.session?.ended, name: typeof session?.name === 'string' ? session.name : '', lines: new Map(), steps: first ? [] : state.steps }
         named(j.project)
         if (!first) apply(state.steps.filter(s => kept.includes(s.seq)))
       }

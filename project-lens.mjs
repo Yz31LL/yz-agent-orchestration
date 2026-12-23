@@ -5,7 +5,7 @@
 // (project-store.mjs DATA_DIR), so the server can only watch one project. The lens goes around them: it builds its
 // own paths from the project it is handed and reads the files itself.
 //
-//   lensFor(project, { root?, live?, projects?, entries?, readTail?, scan?, validate?, where?, scanId?, ended?, readRaw? }) -> {
+//   lensFor(project, { root?, live?, projects?, entries?, readTail?, scan?, validate?, where?, scanId?, title?, ended?, readRaw? }) -> {
 //     project, dataDir,
 //     flows()      { flows, invalid }: every valid flow file (archived and solo ones too: the caller filters),
 //                  newest first, and the ids of the files that did not parse or validate
@@ -112,7 +112,7 @@ function latestOf(got) {
 }
 const whole = v => (Number.isSafeInteger(v) && v > 0 ? v : 0)
 
-export function lensFor(project, { root = DATA_ROOT, live = [], projects = [], entries = {}, readTail = tailAfter, scan = async () => null, validate = validateFlow, where = () => null, scanId = () => null, ended = async () => null, readRaw = readLine } = {}) {
+export function lensFor(project, { root = DATA_ROOT, live = [], projects = [], entries = {}, readTail = tailAfter, scan = async () => null, validate = validateFlow, where = () => null, scanId = () => null, title = () => '', ended = async () => null, readRaw = readLine } = {}) {
   if (!project || typeof project.id !== 'string' || !PROJECT_ID.test(project.id)) throw new Error('A lens needs a project from the list.')
   const dataDir = projectDataDir(project, root)
   const flowsDir = path.join(dataDir, 'flows')
@@ -282,6 +282,17 @@ export function lensFor(project, { root = DATA_ROOT, live = [], projects = [], e
       got = await scan(f.file, f.cwd)
     } catch {
       got = null
+    }
+    // ⚠️ a session that has ended is in no registry any more: the one name it still has is the one in its own
+    // file (the handed-in transcripts.mjs titleOf). A live session keeps the name the registry gives it.
+    if (f.ended && got) {
+      let named = ''
+      try {
+        named = title(got)
+      } catch {
+        named = ''
+      }
+      if (typeof named === 'string' && named.trim()) session.name = named.trim()
     }
     // no scan: the file cannot be read, or no worktree name is known this round (lens-routes.mjs scanWith)
     if (!Array.isArray(got?.feed?.events)) return { session, unread: true, steps: [], earliest: null, more: false, first: null, cursor: 0, cutOff: false }

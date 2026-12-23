@@ -245,6 +245,21 @@ test('a cursor that went backwards means the PC started its numbers again: the p
   assert.equal(h.st.zoom.agent.cursor, 2)
 })
 
+test('a session that ends while its steps are open keeps the name on screen; one opened after it ended takes the name the PC found', async () => {
+  const gone = name => ({ session: { sessionId: 's1', name, ended: true } })
+  const h = harness([ok(PROJECT), page(3, [{ seq: 3, upd: 3, kind: 'said', text: 'a' }]), page(3, [], gone('Ended session'))])
+  await h.live.open('flinki-v2')
+  await h.live.openAgent('s1')
+  const shown = h.st.zoom.agent.name
+  await h.live.load()
+  assert.deepEqual([h.st.zoom.agent.ended, h.st.zoom.agent.name], [true, shown])
+  assert.notEqual(shown, 'Ended session')
+  const late = harness([ok(PROJECT), page(3, [{ seq: 3, upd: 3, kind: 'said', text: 'a' }], gone('Master'))])
+  await late.live.open('flinki-v2')
+  await late.live.openAgent('s1')
+  assert.deepEqual([late.st.zoom.agent.ended, late.st.zoom.agent.name], [true, 'Master']) // the first answer names it
+})
+
 test('an agent that is gone keeps its steps and says so; Back goes to the project, then to the list', async () => {
   const h = harness([ok(PROJECT), page(3, [{ seq: 3, upd: 3, kind: 'said', text: 'a' }]), { status: 404, json: { error: 'That agent is not in this project any more.' } }, ok(PROJECT)])
   await h.live.open('flinki-v2')

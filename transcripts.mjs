@@ -120,6 +120,10 @@ function newScan() {
     feed: { events: [], seq: 0, byToolId: new Map(), where: new Map(), line: null },
     mtime: null,
     model: null, // the model of the newest reply read (the agent window warns when the planner or Security is not on Opus)
+    // the session's own name, as Claude Code writes it into the file again and again: `title` is the one the user
+    // gave (custom-title), `aiTitle` the one Claude Code made up (ai-title). Read by titleOf.
+    title: '',
+    aiTitle: '',
   }
 }
 
@@ -174,16 +178,28 @@ async function readNew(file, ownCwd, knownTrees) {
   return scan
 }
 
+/** A name as one short line: its white space folded, cut to TITLE_MAX. '' for anything that is not text. */
+const TITLE_MAX = 80
+const oneLine = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX) : '')
+
 function handleLine(line, scan, ownCwd, knownTrees, inFeed, at = null) {
   if (!line.startsWith('{')) return
+  // a line that names the session (short, and written all over the file, before the feed window too)
+  const names = line.startsWith('{"type":"custom-title"') || line.startsWith('{"type":"ai-title"')
   // Outside the feed window only worktree and ticket mentions matter, so skip
   // the JSON parse for the many lines that cannot hold one.
-  if (!inFeed && !(line.includes('worktrees') || mayHoldTicketId(line))) return
+  if (!inFeed && !names && !(line.includes('worktrees') || mayHoldTicketId(line))) return
   let rec
   try {
     rec = JSON.parse(line)
   } catch {
     return
+  }
+  if (names) {
+    // the newest of each kind is kept; one that is not text never takes the place of a name already read
+    if (rec.type === 'custom-title' && oneLine(rec.customTitle)) scan.title = oneLine(rec.customTitle)
+    else if (rec.type === 'ai-title' && oneLine(rec.aiTitle)) scan.aiTitle = oneLine(rec.aiTitle)
+    // no return: the line goes on to what follows exactly as it did before names were read
   }
   noteMentions(rec, scan, ownCwd, knownTrees)
   // the model the session really runs on: its newest reply says (a <synthetic> one is the CLI's own, not a model)
@@ -434,6 +450,14 @@ export function feedSince(scan, since, limit = 200) {
 export function lineOf(scan, seq) {
   const w = scan?.feed?.where?.get(seq)
   return w ? { call: { ...w.call }, result: w.result ? { ...w.result } : null } : null
+}
+
+/**
+ * The name of a scan's session as its own file holds it: the one the user gave, else the one Claude Code made up,
+ * else ''. A session that has ended has no other name (the registry forgets it), so the zoom pages ask here.
+ */
+export function titleOf(scan) {
+  return (typeof scan?.title === 'string' && scan.title) || (typeof scan?.aiTitle === 'string' && scan.aiTitle) || ''
 }
 
 /** The id of a scan (see newScan): the same over every read of it, another for every scan made. null for no scan. */

@@ -364,6 +364,29 @@ test('Load earlier under the SAME epoch still puts its steps above', async () =>
   assert.deepEqual(t.gets(), ['/api/lens/side/steps?session=a', '/api/lens/side/steps?session=a&before=30'])
 })
 
+test('a session that ends while its page is open keeps the name the page showed', async () => {
+  const t = world({
+    '/api/lens/side/steps?session=a': stepsPage(41),
+    '/api/lens/side/steps?session=a&since=41': stepsPage(41, { session: { sessionId: 'a', name: 'Ended session', ended: true } }),
+  })
+  t.w.ProjectZoom.open(t.section, { id: 'side', kind: 'agent', sub: 'a' })
+  await t.settle()
+  assert.match(t.section.innerHTML, /Agent a/)
+  t.timers[0].fn()
+  await t.settle()
+  assert.match(t.section.innerHTML, /session ended/)
+  assert.match(t.section.innerHTML, /Agent a/)
+  assert.doesNotMatch(t.section.innerHTML, /Ended session/)
+})
+
+test('a page opened on a session that has already ended shows the name the PC found for it', async () => {
+  const t = world({ '/api/lens/side/steps?session=a': stepsPage(41, { session: { sessionId: 'a', name: 'Master', ended: true } }) })
+  t.w.ProjectZoom.open(t.section, { id: 'side', kind: 'agent', sub: 'a' })
+  await t.settle()
+  assert.match(t.section.innerHTML, /Master/)
+  assert.match(t.section.innerHTML, /session ended/)
+})
+
 // ═══ the header title (seen in a browser: it kept the last project's name over a page that was not it) ═══
 
 test('the title: neutral at once, the project once read, its name on Not found, All projects when the project is gone or the first read fails', async () => {

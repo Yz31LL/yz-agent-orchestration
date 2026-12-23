@@ -8,7 +8,7 @@
 //   GET /api/lens/<projectId>/raw?session=&seq=&epoch=    the raw line behind a step, and of its result
 //   (HEAD too; anything else is 405. Every answer carries `project: { id, name, watched, missing }`.)
 //
-//   makeLensZoomRoute({ world, scanner, where, scanId, ended, port, boot?, logError?, ... }) -> { handle, flows, flow, agents, steps, raw }
+//   makeLensZoomRoute({ world, scanner, where, scanId, title, ended, ready, port, boot?, logError?, ... }) -> { handle, flows, flow, agents, steps, raw }
 //     The five reads are also plain functions, for the phone's own two actions (phone-actions.mjs), which hand
 //     `steps` the phone's step maker. Each answers null for a project that is not in the list.
 //
@@ -50,7 +50,7 @@ const int = v => {
 
 const NO_SCAN = async () => null
 
-export function makeLensZoomRoute({ world, scanner = async () => async () => null, where = () => null, scanId = () => null, ended = async () => null, lens = lensFor, root, port, waitEntries = readWaits, readTail = tailAfter, now = () => Date.now(), boot = randomBytes(6).toString('hex'), logError = (...a) => console.error(...a) }) {
+export function makeLensZoomRoute({ world, scanner = async () => async () => null, where = () => null, scanId = () => null, title = () => '', ended = async () => null, ready = async () => {}, lens = lensFor, root, port, waitEntries = readWaits, readTail = tailAfter, now = () => Date.now(), boot = randomBytes(6).toString('hex'), logError = (...a) => console.error(...a) }) {
   /** The epoch of a scan's numbering (see THE EPOCH above); null when there is no scan to number anything. */
   const epochOf = id => (id === null || id === undefined ? null : `${boot}.${id}`)
 
@@ -60,12 +60,21 @@ export function makeLensZoomRoute({ world, scanner = async () => async () => nul
    */
   async function open(projectId, scans = false) {
     if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return null
+    // ⚠️ THE SECONDS AFTER A START: until the server has looked at the live sessions once, the world holds none, and a
+    // read would say `No agent online.` for a project full of agents and `session ended` for one that is running.
+    // Every read waits for that first look (server.mjs sessionsReady). A look that failed is still a look: the wait
+    // never turns a read into an error.
+    try {
+      await ready()
+    } catch {
+      /* the first look failed: read the world as it is */
+    }
     const w = world() || {}
     const projects = list(w.projects)
     const p = projects.find(x => x?.id === projectId)
     if (!p) return null
     const scan = scans ? await scanner() : NO_SCAN
-    const l = lens(p, { root, live: list(w.sessions), projects, entries: waitEntries() || {}, readTail, scan, where, scanId, ended: sessionId => ended(p, sessionId) })
+    const l = lens(p, { root, live: list(w.sessions), projects, entries: waitEntries() || {}, readTail, scan, where, scanId, title, ended: sessionId => ended(p, sessionId) })
     return { l, about: { id: p.id, name: p.name, watched: !!p.watched, missing: l.missing() } }
   }
 

@@ -162,15 +162,19 @@
       const fresh = !a.cursor // the newest page, not what changed since
       const r = await call('GET', `/phone/api/steps?project=${enc(z.id)}&session=${enc(a.session)}${fresh ? '' : `&since=${a.cursor}`}`)
       if (st.zoom !== z || z.agent !== a) return
+      const firstAnswer = a.loading // nothing was read for this agent yet
       a.loading = false
       if (r.status === 200) {
         const d = r.json
+        // a session that ends while its steps are open keeps the name on screen: the PC can only know less about
+        // it now (the name in its file, or none). One opened after it ended takes the name the PC found.
+        const name = (d.session?.ended === true && !firstAnswer && a.name) || d.session?.name || a.name
         const cursor = num(d.cursor)
         const epoch = typeof d.epoch === 'string' ? d.epoch : ''
         // ⚠️ unread FIRST: its cursor is 0 and it has no epoch, which would read as a new numbering. What is on screen
         // stays, and so does the cursor: the next round asks on from where it was.
         if (d.unread === true) {
-          Object.assign(a, { unread: true, ended: d.session?.ended === true, name: d.session?.name || a.name, error: '' })
+          Object.assign(a, { unread: true, ended: d.session?.ended === true, name, error: '' })
           return draw()
         }
         // ⚠️ THE NUMBERS STARTED AGAIN: the PC restarted, or read the session file afresh (the epoch changed, even
@@ -193,7 +197,7 @@
         const pushedOut = a.steps.length > 0 && merged.length > 0 && merged[0].seq > a.steps[0].seq
         Object.assign(a, {
           steps: merged, cursor, epoch, cutOff: d.cutOff === true, more: restart ? d.more === true : a.more || pushedOut,
-          unread: false, ended: d.session?.ended === true, name: d.session?.name || a.name, error: '',
+          unread: false, ended: d.session?.ended === true, name, error: '',
         })
       } else if (r.status !== 401) a.error = r.status ? r.json.error || 'Those steps could not be read.' : offline
       draw()

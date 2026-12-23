@@ -205,6 +205,8 @@ test('the server builds the route with the real worktree names and answers it be
   assert.match(built, /world: lensWorld/)
   assert.match(built, /where: lineOf/)
   assert.match(built, /scanId: scanIdOf/) // the epoch names the real scan
+  assert.match(built, /title: titleOf/) // an ended session is called by the name in its own file
+  assert.match(built, /ready: \(\) => sessionsReady/) // no read before the first look at the live sessions
   assert.match(built, /scanner: async \(\) => scanWith\(new Set\(\(await listWorktrees\(\)\)\.map\(w => path\.basename\(w\.path\)\)\), scanTranscript\)/)
   assert.doesNotMatch(built, /new Set\(\)/) // never an empty set handed to the shared scan
   assert.match(built, /ended: \(p, sessionId\) => \(p\.match \? sessionFile\(\{ claudeDirs: CLAUDE_DIRS, match: p\.match, sessionId \}\) : null\)/)
@@ -263,4 +265,32 @@ test('only the reads that look at a session list the worktrees: flows and one fl
   await call(route, '/api/lens/main/steps?session=a')
   await call(route, '/api/lens/main/raw?session=a&seq=2')
   assert.equal(scanners, 3) // one each
+})
+
+// ═══ the seconds after a start (seen: a project page said No agent online, an open steps page said session ended) ═══
+
+test('every read waits for the first look at the live sessions, so a start never answers as if nobody were online', async () => {
+  let go
+  const ready = new Promise(r => { go = r })
+  let worlds = 0
+  const route = make({ ready: () => ready, world: () => (worlds++, world()) })
+  const reads = [call(route, '/api/lens/main/agents'), call(route, '/api/lens/main/steps?session=a'), call(route, '/api/lens/main/flows'), route.agents('main'), route.steps('main', 'a')]
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r))
+  assert.equal(worlds, 0) // nothing was read while the sessions were not known
+  go()
+  const [agents, steps, flows, plainAgents, plainSteps] = await Promise.all(reads)
+  assert.deepEqual([agents.code, steps.code, flows.code], [200, 200, 200])
+  assert.equal(plainAgents.agents.length, 1) // the phone's reads are the same functions, so they wait too
+  assert.equal(plainSteps.found, true)
+  assert.equal(worlds, 5)
+})
+
+test('the wait never breaks a read, and never comes before the refusals', async () => {
+  const failing = make({ ready: async () => { throw new Error('x') } })
+  assert.equal((await call(failing, '/api/lens/main/flows')).code, 200) // a first look that failed is still a first look
+  assert.equal((await call(make(), '/api/lens/main/flows')).code, 200) // no ready handed in: no wait
+  const held = make({ ready: () => new Promise(() => {}) }) // never ready
+  assert.equal((await call(held, '/api/lens/main/raw?session=a&seq=2', { host: 'evil.example' })).code, 403) // a raw line for another Host is refused at once
+  assert.equal((await call(held, '/api/lens/main/agents', { method: 'POST' })).code, 405)
+  assert.equal((await call(held, '/api/lens/main/nothing')).code, 404)
 })
