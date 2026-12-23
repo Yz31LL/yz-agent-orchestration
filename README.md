@@ -980,7 +980,8 @@ Project menu. The dashboard still WATCHES one project, the one in the Project me
 others, and looking never changes them.
 
 - **The strip** across the top: how many things wait on you, how many agents are working, and the cost today,
-  summed over your projects.
+  summed over your projects. The cost today adds up the cards, and two projects whose folder names overlap (one
+  name contained in the other) can both count the same sessions, so that sum can be too high.
 - **A full card per added project**, ordered by how much it needs you. Each says ONE state in words:
   - **Waiting on you**: a session stopped for your permission or a reply, or a flow has an open question. A
     project with an open question and no session open still waits on you.
