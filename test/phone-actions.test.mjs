@@ -40,7 +40,7 @@ beforeEach(() => {
 })
 
 test('the allowlist is exactly: read the summary, the orchestration, a flow sheet and a pull request, answer, tick, complete, and talk to the coordinator', () => {
-  assert.deepEqual([...ACTIONS].sort(), ['answer', 'complete', 'flow', 'orchestration', 'pr', 'summary', 'talk', 'talkSend', 'tick'])
+  assert.deepEqual([...ACTIONS].sort(), ['answer', 'complete', 'flow', 'orchestration', 'pr', 'projects', 'summary', 'talk', 'talkSend', 'tick'])
   assert.deepEqual(Object.keys(actions()).sort(), [...ACTIONS].sort())
 })
 

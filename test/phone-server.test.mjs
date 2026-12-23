@@ -130,7 +130,7 @@ test('only GET and POST, each on its own paths: any other method is 404', async 
 test('the phone page and its own assets are served, each with its type', async () => {
   for (const [p, type] of Object.entries({
     '/phone': 'text/html', '/phone/': 'text/html', '/phone/phone.css': 'text/css', '/phone/phone-state.js': 'text/javascript', '/phone/phone-view.js': 'text/javascript',
-    '/phone/phone-app.js': 'text/javascript', '/phone/phone-text.js': 'text/javascript', '/phone/phone-chat.js': 'text/javascript', '/phone/phone-composer.js': 'text/javascript', '/phone/phone-agents.js': 'text/javascript', '/phone/phone-chat-live.js': 'text/javascript', '/phone/manifest.webmanifest': 'application/manifest+json', '/phone/icon.svg': 'image/svg+xml', '/phone/icon-180.png': 'image/png', '/phone/inter.woff2': 'font/woff2',
+    '/phone/phone-app.js': 'text/javascript', '/phone/phone-text.js': 'text/javascript', '/phone/phone-chat.js': 'text/javascript', '/phone/phone-composer.js': 'text/javascript', '/phone/phone-agents.js': 'text/javascript', '/phone/phone-projects.js': 'text/javascript', '/phone/phone-chat-live.js': 'text/javascript', '/phone/manifest.webmanifest': 'application/manifest+json', '/phone/icon.svg': 'image/svg+xml', '/phone/icon-180.png': 'image/png', '/phone/inter.woff2': 'font/woff2',
   })) {
     const r = await request('GET', p)
     assert.equal(r.status, 200, p)
@@ -367,7 +367,7 @@ test('a broken request body never reaches an action', async () => {
 // ═══ the orchestration: two more reads, nothing more ═══
 
 test('the orchestration and a flow sheet are GET only, behind the session, and a flow id comes from the address alone', async () => {
-  for (const p of ['/phone/api/orchestration', '/phone/api/flow?id=login']) {
+  for (const p of ['/phone/api/orchestration', '/phone/api/flow?id=login', '/phone/api/projects']) { // the Projects tab's read too (spec section 9)
     const r = await request('GET', p)
     assert.equal(r.status, 401, `${p} without a session`)
     assert.equal(r.headers['cache-control'], 'no-store')
@@ -383,8 +383,8 @@ test('the orchestration and a flow sheet are GET only, behind the session, and a
   assert.deepEqual(calls, [['orchestration', {}], ['flow', { id: 'login-page' }], ['flow', { id: null }]], 'only the first id, as given: the action checks it')
 })
 
-test('the API table is exactly the nine actions (the pull request read among them) and the one setting', () => {
-  assert.deepEqual(Object.keys(P.API).sort(), ['GET /phone/api/flow', 'GET /phone/api/orchestration', 'GET /phone/api/pr', 'GET /phone/api/summary', 'GET /phone/api/talk', 'POST /phone/api/answer', 'POST /phone/api/complete', 'POST /phone/api/prefs', 'POST /phone/api/talk', 'POST /phone/api/tick'])
+test('the API table is exactly the ten actions (the pull request read among them) and the one setting', () => {
+  assert.deepEqual(Object.keys(P.API).sort(), ['GET /phone/api/flow', 'GET /phone/api/orchestration', 'GET /phone/api/pr', 'GET /phone/api/projects', 'GET /phone/api/summary', 'GET /phone/api/talk', 'POST /phone/api/answer', 'POST /phone/api/complete', 'POST /phone/api/prefs', 'POST /phone/api/talk', 'POST /phone/api/tick'])
 })
 
 // ═══ reading a pull request, and the one setting ═══

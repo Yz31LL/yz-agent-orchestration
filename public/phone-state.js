@@ -56,7 +56,7 @@
   const failureOf = status => (status === 401 ? 'signedOut' : !status ? 'offline' : 'error')
 
   /** The bottom bar's tabs, the first is where the page opens. MUST CHANGE IN LOCKSTEP with phone-view.js nav. */
-  const TABS = Object.freeze(['agents', 'needs', 'outputs', 'talk'])
+  const TABS = Object.freeze(['agents', 'projects', 'needs', 'outputs', 'talk'])
   const FLOW_ID = /^[a-z0-9-]{1,80}$/
   /** The address's #tab or #flow=<id>: so a tab or a flow sheet can be opened, reloaded or kept on the home screen. */
   function routeOf(hash) {

@@ -399,10 +399,11 @@ button.ph-pr-file {
 .ph-radio-text { display: grid; gap: 2px; font-size: 15px; }
 .ph-radio-text b { font-weight: 600; }
 
-/* the bottom bar: four tabs within thumb reach */
+/* the bottom bar: five tabs within thumb reach */
 .ph-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* one column per tab: MUST CHANGE IN LOCKSTEP with PhoneState.TABS (phone-state.js) and nav (phone-view.js) */
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 0 6px env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--line);
 }
 .ph-tab {
@@ -426,3 +427,16 @@ button.ph-pr-file {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+/* The Projects tab (phone-projects.js): every project on the PC at once. A state is its word, with a colour beside it. */
+.ph-projects { display: grid; gap: 10px; }
+.ph-proj { gap: 6px; }
+.ph-proj-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ph-proj-name { font-size: 16px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.ph-proj-tag { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ph-proj-state { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.ph-proj-waiting { color: var(--warn); }
+.ph-proj-stuck, .ph-proj-problem { color: var(--bad); }
+.ph-proj-working { color: var(--ok); }
+.ph-proj-offline { color: var(--faint); }
+.ph-proj .ph-sub { margin: 0; }
+.ph-proj-totals { color: var(--muted); }

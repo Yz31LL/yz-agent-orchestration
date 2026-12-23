@@ -28,7 +28,7 @@
     return w && d.toLowerCase().startsWith(w.toLowerCase() + ' ') ? d.slice(w.length + 1) : d
   }
   /** The header's name for a tab (QA, 2026-11-26: it said Agents on every tab). */
-  const tabTitle = (tab, label) => ({ agents: 'Agents', needs: 'Needs you', outputs: 'Outputs' })[tab] || label || 'Master'
+  const tabTitle = (tab, label) => ({ agents: 'Agents', projects: 'Projects', needs: 'Needs you', outputs: 'Outputs' })[tab] || label || 'Master'
 
   const ICON = '<svg class="ph-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="6" y="6" width="36" height="36" rx="9"/><path d="M16 25.5l5.5 5.5L32 19"/></svg>'
 
@@ -55,7 +55,7 @@
       `<button type="button" class="ph-tab"${attr('data-ph-tab', key)}${tab === key ? ' aria-current="page"' : ''}>` +
       `<span class="ph-tab-label">${esc(text)}</span>${count ? `<span class="ph-badge" aria-label="${esc(`${count} waiting`)}">${count}</span>` : ''}</button>`
     return '<nav class="ph-nav" aria-label="Sections">' +
-      item('agents', 'Agents', 0) + item('needs', 'Needs you', (n.asks || 0) + (n.hands || 0)) + item('outputs', 'Outputs', n.outputs || 0) + item('talk', label || 'Master', 0) +
+      item('agents', 'Agents', 0) + item('projects', 'Projects', 0) + item('needs', 'Needs you', (n.asks || 0) + (n.hands || 0)) + item('outputs', 'Outputs', n.outputs || 0) + item('talk', label || 'Master', 0) +
       '</nav>'
   }
 

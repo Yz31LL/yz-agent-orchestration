@@ -275,3 +275,12 @@ test('detected.json is written when a step raised events, otherwise at most once
   await route.tick()
   assert.equal(wrote(), true, 'a minute after the last write, written again')
 })
+
+test('list() gives the same orchestrations as the route, for the All projects round, with no request', async (t) => {
+  const { route } = setup(t, [[O('flinki'), O('odyssey')], [O('flinki')]])
+  await route.tick()
+  assert.deepEqual(route.list().map(o => [o.key, o.online]).sort(), [['flinki', true], ['odyssey', true]])
+  await route.tick()
+  const r = await call(route, '/api/detected')
+  assert.deepEqual(route.list(), JSON.parse(r.body).orchestrations)
+})

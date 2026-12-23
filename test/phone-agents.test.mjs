@@ -135,10 +135,10 @@ test('hostile text in every field of the tab and the sheet is escaped; no inline
 
 test('the bottom bar: Agents first (Now folded into it), then Needs you, Outputs and the coordinator', () => {
   const h = V.nav('agents', SUMMARY, 'Master')
-  assert.deepEqual([...h.matchAll(/data-ph-tab="([^"]+)"/g)].map(m => m[1]), ['agents', 'needs', 'outputs', 'talk'])
-  assert.match(text(h), /^Agents Needs you 2 Outputs 1 Master$/)
+  assert.deepEqual([...h.matchAll(/data-ph-tab="([^"]+)"/g)].map(m => m[1]), ['agents', 'projects', 'needs', 'outputs', 'talk'])
+  assert.match(text(h), /^Agents Projects Needs you 2 Outputs 1 Master$/)
   assert.equal(V.tabTitle('agents', 'Master'), 'Agents')
-  assert.deepEqual([...ctx.window.PhoneState.TABS], ['agents', 'needs', 'outputs', 'talk'])
+  assert.deepEqual([...ctx.window.PhoneState.TABS], ['agents', 'projects', 'needs', 'outputs', 'talk'])
 })
 
 // ═══ the nits QA found (2026-11-26) ═══

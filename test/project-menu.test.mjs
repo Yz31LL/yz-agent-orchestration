@@ -135,3 +135,10 @@ test('the page loads it: the stylesheet, the script after the shell, and the rai
   assert.match(shell, /id="railProject"/)
   assert.ok(shell.indexOf('id="railProject"') > shell.indexOf('class="rail-top"'), 'under the brand, at the top of the rail')
 })
+
+test('the menu starts with All projects, before the first project, with a line under it', () => {
+  const html = M.menuHtml(DATA)
+  assert.match(html, /^<button type="button" role="menuitem" class="pm-item pm-action" data-pm-all>/)
+  assert.match(html, /data-pm-all>.*All projects.*<div class="pm-sep" role="separator"><\/div>.*data-pm-project=/s)
+  assert.ok(html.indexOf('data-pm-all') < html.indexOf('data-pm-project'))
+})

@@ -87,12 +87,12 @@ test('a non-string hash never throws', () => {
   assert.deepEqual(r(undefined), { view: 'flows', params: {}, redirect: null })
 })
 
-test('the rail: the brand mark still opens #/home, and the Work group starts Home, then Flows', () => {
+test('the rail: the brand mark still opens #/home, and the Work group starts Home, then All projects, then Flows', () => {
   const src = fs.readFileSync(path.join(HERE, '..', 'public', 'shell.js'), 'utf8')
   assert.match(src, /<a class="rail-item rail-brand" href="#\/home"/)
   const ctx = { window: {} }
   for (const f of ['rail-groups.js', 'shell.js']) vm.runInNewContext(fs.readFileSync(path.join(HERE, '..', 'public', f), 'utf8'), ctx)
-  assert.equal(ctx.window.RailGroups.groups()[0].entries.slice(0, 2).map(e => e.href).join(' '), '#/home #/flows')
+  assert.equal(ctx.window.RailGroups.groups()[0].entries.slice(0, 3).map(e => e.href).join(' '), '#/home #/projects #/flows')
 })
 
 test('no link still sends a reader Home by #/ (that is Flows now): the palette and the Since card use #/home', () => {

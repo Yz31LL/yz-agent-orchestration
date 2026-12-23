@@ -62,7 +62,7 @@ export function watchRemote({ reader = remoteNow, auth = makeAuthStore(), every 
 /** The coordinator's session, live or pinned, by its session name (config coordinator). */
 const coordinatorOf = async sessions => (await sessions()).find(s => s.name === CONFIG.coordinator) || null
 
-export function startPhone({ getStatus, relay, run, sessions, transcriptFile, alerts = async () => null, prs = () => [], gh = async () => ({ ok: false, out: '' }) }, { reader = remoteNow, configFile = CONFIG_FILE, every = CHECK_MS } = {}) {
+export function startPhone({ getStatus, relay, run, sessions, transcriptFile, alerts = async () => null, prs = () => [], projects = () => null, gh = async () => ({ ok: false, out: '' }) }, { reader = remoteNow, configFile = CONFIG_FILE, every = CHECK_MS } = {}) {
   const auth = makeAuthStore()
   const watcher = watchRemote({ reader, auth, every })
   const talk = makeTalk({
@@ -81,7 +81,7 @@ export function startPhone({ getStatus, relay, run, sessions, transcriptFile, al
   const lost = talk.sweep()
   if (lost) console.log(`phone: ${lost} message(s) to ${CONFIG.coordinatorLabel} were on their way when the dashboard stopped; the phone shows them as not sent`)
   const prReader = makePrReader({ gh, prs })
-  const actions = makePhoneActions({ relay, talk, getStatus, alerts, prs, prReader })
+  const actions = makePhoneActions({ relay, talk, getStatus, alerts, prs, projects, prReader })
   let door = null
   // 3 lockouts in 24 hours (phone-auth.mjs ESCALATE): phone access OFF in config.json, the same write as Turn phone access off
   const onEscalate = () => {

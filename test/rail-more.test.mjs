@@ -31,7 +31,7 @@ test('the bar holds Home, Flows, Tickets and Agents, in rail order; every other 
   for (const v of R.bar()) assert.ok(R.linkFor(v), v)
   const more = plain(R.more())
   assert.deepEqual(more.map(g => g.label), ['Work', 'Agents', 'Quality', 'History'])
-  assert.deepEqual(more.map(g => g.entries.map(e => e.view)), [['script'], ['subagents', 'bank', 'routing', 'health'], ['qa', 'lessons', 'learn', 'evaluation', 'suggestions'], ['timeline', 'archive', 'glossary']])
+  assert.deepEqual(more.map(g => g.entries.map(e => e.view)), [['projects', 'script'], ['subagents', 'bank', 'routing', 'health'], ['qa', 'lessons', 'learn', 'evaluation', 'suggestions'], ['timeline', 'archive', 'glossary']])
 })
 
 test('bar, More and the foot together hold every page exactly once', () => {
@@ -47,7 +47,7 @@ test('bar, More and the foot together hold every page exactly once', () => {
 test('a group whose pages are all in the bar is left out of More, and a link added later shows in More', () => {
   const { R } = load()
   assert.ok(R.add('work', { view: 'extra', href: '#/extra', label: 'Extra', icon: '<path d="M1 1h2"/>' }))
-  assert.deepEqual(plain(R.more()[0].entries.map(e => e.view)), ['script', 'extra'])
+  assert.deepEqual(plain(R.more()[0].entries.map(e => e.view)), ['projects', 'script', 'extra'])
   assert.ok(R.more().every(g => g.entries.length > 0))
 })
 

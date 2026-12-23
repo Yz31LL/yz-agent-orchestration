@@ -12,6 +12,7 @@
 //                                 one option, on this session's own record; no action, nothing outside that record
 //   GET  /phone/api/summary       \
 //   GET  /phone/api/orchestration  |  (read only: the Agents tab, phone-orchestration.mjs)
+//   GET  /phone/api/projects       |  (read only: every project at once, the Projects tab, phone-projects.mjs)
 //   GET  /phone/api/flow?id=       |  (read only: one flow's sheet; only the first id in the address is passed on)
 //   GET  /phone/api/pr?flow= | ?n= |  (read only: one pull request the Pull requests list holds, phone-pr.mjs; only
 //                                  |  the first flow and n are passed on, with which keys the address had)
@@ -82,6 +83,7 @@ export const ASSETS = Object.freeze({
   '/phone/phone-chat.js': ['phone-chat.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-composer.js': ['phone-composer.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-agents.js': ['phone-agents.js', 'text/javascript; charset=utf-8'],
+  '/phone/phone-projects.js': ['phone-projects.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-chat-live.js': ['phone-chat-live.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-pr.js': ['phone-pr.js', 'text/javascript; charset=utf-8'],
   '/phone/phone-pr-live.js': ['phone-pr-live.js', 'text/javascript; charset=utf-8'],
@@ -96,6 +98,7 @@ export const ASSETS = Object.freeze({
 export const API = Object.freeze({
   'GET /phone/api/summary': 'summary',
   'GET /phone/api/orchestration': 'orchestration',
+  'GET /phone/api/projects': 'projects',
   'GET /phone/api/flow': 'flow',
   'GET /phone/api/pr': 'pr',
   'GET /phone/api/talk': 'talk',
