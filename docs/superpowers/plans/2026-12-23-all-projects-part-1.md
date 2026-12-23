@@ -3134,3 +3134,40 @@ Write what was checked, what passed and anything that could not be checked (the 
 git add docs/superpowers/plans/2026-12-23-all-projects-part-1.md
 git commit -m "Note in the plan how the browser check of the All projects page went"
 ```
+
+## Browser check, as run
+
+Run on 2026-12-23 from this worktree at `fcd0d41`, on its own server on port 4319 with scratch data (three made-up projects: Alpha, the primary one; Beta, named `Beta <two>`, with three flows; Ghost, whose data folder does not exist). The dashboard on port 4317 was not touched. Before it, the whole suite ran: 4451 pass, 0 fail, and `node tools/check.mjs` said 372 files checked.
+
+**The route**
+
+- `GET /api/all-projects` answered 200 with `builtAt`, `totals`, `projects`, `noticed`. `POST` answered 405, `HEAD` 200, and a request marked as coming from a frame was refused with 403.
+- Beta came back as `waiting` with 1 done today and 2 open. Ghost came back `broken` with the line `The data folder of Ghost is missing.`
+- Nothing was written into the folder of Beta while it was only looked at. The cost figures of a project that is not watched were kept in `lens-cache/` under the data root, and nowhere else.
+- The test server listened on 127.0.0.1:4319 only. No phone listener was opened.
+
+**The page, in a real browser (Chromium through Playwright)**
+
+- The rail shows All projects under Work, straight after Home. The Project menu shows All projects as its first item, and choosing it from Home opens the page.
+- The strip showed `1 waiting on you`, `1 agent working` and the cost of today.
+- The cards came in the order waiting, working, offline. The name `Beta <two>` was drawn as text, not as a tag. Ghost showed its one line and nothing else.
+- The watched card says `watched` and has Open, which goes to `#/agents`. The others have Switch to this project.
+- Switch to this project was pressed on Beta and then on Alpha. Both worked: the dashboard restarted, the page came back by itself, and the watched mark moved. After the first switch the card of Alpha said `counting` and then showed a figure that matched what it showed while watched.
+- The page asked the server every 10 seconds and stopped asking while another page was open.
+- Over three refreshes the keyboard focus stayed on the Switch button of Beta, and the card of Beta was the same node throughout. Only the card that changed was replaced. The strip was replaced only when its figure changed.
+- The folders under Also running on this machine showed Add as project. It opened the dialog with the name and the folder filled in; Cancel closed it, the focus went back to the button, and no project was added.
+- Light and dark themes both drew correctly. At 390 px wide the cards sit in one column with no sideways scroll.
+- The console showed no error from the new page. The only two errors were refused calls to `/api/projects` in the seconds each restart took.
+
+**Found by this check, to be fixed before merge**
+
+- The line `1 waiting on you` in the page header is written again on every refresh, even when it did not change. That line is announced by screen readers, so it could be read out every 10 seconds. The comment in the page says this must not happen.
+
+**Seen, and not from this change**
+
+- A fresh data folder made the test server show two notices about phone access (that it now listens on an address, and that the PIN was changed outside the setup command) although phone access was off. They come from the existing check that compares the config with what the data folder last saw.
+
+**Not checked**
+
+- The Projects tab on the phone. It needs phone access, which stayed off here. Its tests pass, but nobody has seen it on a real phone. Five tabs on a narrow phone (320 to 370 px) are the thing to look at first.
+- A screen reader. That the strip is not announced again was checked through the page not rewriting it, not by listening.
