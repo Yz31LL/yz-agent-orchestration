@@ -100,9 +100,14 @@ const clip = (s, n) => {
 // ─── incremental reader ───────────────────────────────────────────────────────
 
 const scans = new Map() // file -> scan
+let scansMade = 0 // every scan made since the server started has its own id (scanIdOf)
 
 function newScan() {
   return {
+    // `id`: a scan numbers its feed steps from 1, so a scan made again (the file shrank) reuses the numbers of the
+    // one it replaced for other lines. The id tells them apart: the zoom pages carry it in their epoch
+    // (lens-zoom-routes.mjs) and start their list again when it changes.
+    id: ++scansMade,
     offset: 0, // bytes read so far
     rest: Buffer.alloc(0),
     lines: 0,
@@ -429,6 +434,11 @@ export function feedSince(scan, since, limit = 200) {
 export function lineOf(scan, seq) {
   const w = scan?.feed?.where?.get(seq)
   return w ? { call: { ...w.call }, result: w.result ? { ...w.result } : null } : null
+}
+
+/** The id of a scan (see newScan): the same over every read of it, another for every scan made. null for no scan. */
+export function scanIdOf(scan) {
+  return Number.isSafeInteger(scan?.id) ? scan.id : null
 }
 
 // ─── state ────────────────────────────────────────────────────────────────────

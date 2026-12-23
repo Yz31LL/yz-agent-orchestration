@@ -11,11 +11,18 @@
 // - refreshed at the summary's pace (phone-app.js loadProjects), not every 5 seconds: the phone's reads share one limit;
 // - the address stays #projects: a reload, or a tap on the Projects tab, goes back to the list.
 // Times are PhoneState.clock and PhoneProjects.stepWhen: no time helper lives here (test/copy.test.mjs).
+// ⚠️ THE STEP NUMBERS MAY STOP BEING THE SERVER'S (lens-zoom-routes.mjs THE EPOCH): on a changed `epoch` or a cursor
+// that went backwards the list is dropped and the newest page read once more; on `reset` the answer already IS the
+// newest page, so the list starts again from it. An `unread` answer is none of these: it keeps the list and the
+// cursor and only says the steps cannot be read.
+// THE STATE LINE of one project is worked out from the answer once it is there (stateOfData), not from the card held
+// when Look inside was pressed: that card is not refreshed while the look inside is open.
 //
 //   PURE: PhoneZoom.view(zoom, projects, now), projectView(zoom, card, now), stepsView(zoom), mergeSteps(old, incoming), KEEP
-//   LIVE: PhoneZoom.make({ root, st, call, draw, offline }) -> { isOpen(), open(id), openAgent(sessionId), back(), load(), onClick(target) }
+//   LIVE: PhoneZoom.make({ root, st, call, draw, offline, reloadList? }) -> { isOpen(), open(id), openAgent(sessionId), back(), load(), onClick(target) }
+//     reloadList: the page's own read of the projects list (phone-app.js loadProjects), called on Back to the list
 //     st.zoom: null | { id, name, loading, data, error,
-//                       agent: null | { session, name, loading, steps, cursor, cutOff, more, unread, ended, error } }
+//                       agent: null | { session, name, loading, steps, cursor, epoch, cutOff, more, unread, ended, error } }
 ;(() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
   const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0)
@@ -52,11 +59,30 @@
     return `<article class="ph-card ph-proj ph-proj-small"><span class="ph-proj-name">${esc(f.title)}</span>${sub(bits.join(' · '))}</article>`
   }
 
+  /**
+   * Pure: the project's state from the answer itself, decided in the order of project-summary.mjs stateOf: waiting
+   * (each agent that waits, and each open question of a flow that is not solo), offline, working, stuck (a blocked
+   * flow), idle. The one thing the answer cannot tell is how long since the last move, so a card that said Stuck
+   * keeps it while open flows remain and nothing else decides.
+   */
+  function stateOfData(d, card) {
+    const agents = (Array.isArray(d.agents) ? d.agents : []).filter(Boolean)
+    const work = (Array.isArray(d.flows) ? d.flows : []).filter(f => f && !f.solo)
+    const waiting = agents.filter(a => a.waiting === true).length + work.reduce((n, f) => n + num(f.asks), 0)
+    if (waiting > 0) return { state: 'waiting', waiting }
+    if (agents.length + num(d.more?.agents) === 0) return { state: 'offline' }
+    if (agents.some(a => a.status === 'busy')) return { state: 'working' }
+    if (work.some(f => f.status === 'blocked')) return { state: 'stuck' }
+    return { state: card?.state === 'stuck' && work.length + num(d.more?.flows) > 0 ? 'stuck' : 'idle' }
+  }
+
   /** Pure: one project. `card` is the card the Projects tab already holds for it (its state in words), or null. */
   function projectView(z, card, now) {
     const d = z.data
-    const state = card && Object.hasOwn(WORDS, card.state) ? card.state : ''
-    const word = state === 'waiting' ? `${WORDS.waiting}: ${num(card.waiting)}` : state ? WORDS[state] : ''
+    // the card's line only until the answer is there: the card is as old as the press on Look inside
+    const held = d ? stateOfData(d, card) : card && Object.hasOwn(WORDS, card.state) ? card : null
+    const state = held ? held.state : ''
+    const word = state === 'waiting' ? `${WORDS.waiting}: ${num(held.waiting)}` : state ? WORDS[state] : ''
     const top = backTo('Back to all projects') + title(d?.project?.name || z.name || 'Project') +
       (word ? `<p class="ph-proj-state ph-proj-${state}">${esc(word)}</p>` : '') + (z.error ? said(z.error) : '')
     if (!d) return `<section class="ph-projects ph-zoom">${top}${z.error ? '' : '<p class="ph-line" role="status">Reading the project…</p>'}</section>`
@@ -90,7 +116,8 @@
     const steps = Array.isArray(a.steps) ? a.steps : []
     const top = backTo(`Back to ${z.data?.project?.name || z.name || 'the project'}`) + title(a.name || 'Agent') +
       sub('Newest first. An action is shown by its name only: results stay on the PC.') +
-      (a.ended ? sub('This session has ended.') : '') + (a.error ? said(a.error) : '')
+      (a.ended ? sub('This session has ended.') : '') + (a.error ? said(a.error) : '') +
+      (a.unread && steps.length ? sub('The steps cannot be read right now.') : '') // over the steps it keeps
     const body = steps.length ? `<ul class="ph-steps">${[...steps].reverse().map(stepHtml).join('')}</ul>`
       : a.loading ? '<p class="ph-line" role="status">Reading the steps…</p>'
       : a.unread ? sub('The steps cannot be read right now.')
@@ -113,7 +140,7 @@
     return projectView(z, card, now)
   }
 
-  function make({ root, st, call, draw, offline }) {
+  function make({ root, st, call, draw, offline, reloadList = () => undefined }) {
     const enc = encodeURIComponent
     const toTop = () => window.scrollTo?.(0, 0)
     const focusTitle = () => root.querySelector('#phZoomTitle')?.focus()
@@ -139,20 +166,30 @@
       if (r.status === 200) {
         const d = r.json
         const cursor = num(d.cursor)
-        // ⚠️ THE NUMBERS STARTED AGAIN: the PC restarted, or read the session file afresh. What is on screen belongs
-        // to the old numbering, so it is dropped and the newest page is read once more, without a cursor. ONCE:
-        // `again` stops a second round, whatever comes back.
-        if (cursor < a.cursor && !again) {
-          Object.assign(a, { steps: [], cursor: 0 })
+        const epoch = typeof d.epoch === 'string' ? d.epoch : ''
+        // ⚠️ unread FIRST: its cursor is 0 and it has no epoch, which would read as a new numbering. What is on screen
+        // stays, and so does the cursor: the next round asks on from where it was.
+        if (d.unread === true) {
+          Object.assign(a, { unread: true, ended: d.session?.ended === true, name: d.session?.name || a.name, error: '' })
+          return draw()
+        }
+        // ⚠️ THE NUMBERS STARTED AGAIN: the PC restarted, or read the session file afresh (the epoch changed, even
+        // when the new cursor is higher), or the cursor went backwards. What is on screen belongs to the old
+        // numbering, so it is dropped and the newest page is read once more, without a cursor. ONCE: `again` stops
+        // a second round, whatever comes back.
+        if (!fresh && !again && (epoch !== a.epoch || cursor < a.cursor)) {
+          Object.assign(a, { steps: [], cursor: 0, epoch: '' })
           return loadSteps(true)
         }
-        const merged = mergeSteps(a.steps, d.steps)
+        // reset: more changed than one answer holds, so this answer is the newest page and the list starts from it
+        const restart = fresh || d.reset === true
+        const merged = mergeSteps(restart ? [] : a.steps, d.steps)
         // earlier steps exist when the first page said so (a later page always has older steps before it), or when
         // this merge pushed the oldest one on screen out of the kept 200
         const pushedOut = a.steps.length > 0 && merged.length > 0 && merged[0].seq > a.steps[0].seq
         Object.assign(a, {
-          steps: merged, cursor, cutOff: d.cutOff === true, more: fresh ? d.more === true : a.more || pushedOut,
-          unread: d.unread === true, ended: d.session?.ended === true, name: d.session?.name || a.name, error: '',
+          steps: merged, cursor, epoch, cutOff: d.cutOff === true, more: restart ? d.more === true : a.more || pushedOut,
+          unread: false, ended: d.session?.ended === true, name: d.session?.name || a.name, error: '',
         })
       } else if (r.status !== 401) a.error = r.status ? r.json.error || 'Those steps could not be read.' : offline
       draw()
@@ -178,7 +215,7 @@
       const z = st.zoom
       if (!z) return undefined
       const known = (z.data?.agents || []).find(a => a?.sessionId === session)
-      z.agent = { session, name: known?.name || '', loading: true, steps: [], cursor: 0, cutOff: false, more: false, unread: false, ended: false, error: '' }
+      z.agent = { session, name: known?.name || '', loading: true, steps: [], cursor: 0, epoch: '', cutOff: false, more: false, unread: false, ended: false, error: '' }
       draw()
       focusTitle()
       toTop()
@@ -199,7 +236,8 @@
       st.zoom = null
       draw()
       byAttr('data-ph-project', z.id)?.focus()
-      return undefined
+      // the list on screen is the one held when Look inside was pressed: read it again now, not at the next poll
+      return reloadList()
     }
 
     function onClick(t) {

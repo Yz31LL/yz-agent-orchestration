@@ -270,6 +270,32 @@ test('rawLine: the bytes the feed remembers for a step, read from the session fi
   assert.deepEqual(await L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => ({ feed: FEED }) }).rawLine('a', 2), { gone: true })
 })
 
+// ⚠️ A step number means a line only under the scan it was numbered by. The steps answer names that scan (scanId,
+// read with the handed-in reader, never from the object), and a raw read that names another scan is gone BEFORE
+// any line is read: the same number may now be another step's line.
+test('steps name their scan; rawLine under a scan that is not the current one is gone without reading a line', async () => {
+  const live = [sess('a', 'C:/Work/Main')]
+  const scanned = { feed: FEED, feedFrom: 0, tag: 7 }
+  const scanId = got => got?.tag ?? null
+  const reads = []
+  const readRaw = (file, at) => (reads.push(at), { text: 'LINE', cut: false, size: 4 })
+  const where = (scan, seq) => (seq === 2 ? { call: { pos: 0, len: 4 }, result: null } : null)
+  const lens = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => scanned, where, scanId, readRaw })
+  assert.equal((await lens.steps('a')).scanId, 7)
+  assert.equal((await lens.steps('a', { since: 1 })).scanId, 7)
+  const asked = []
+  assert.deepEqual(await lens.rawLine('a', 2, { current: id => (asked.push(id), id === 6) }), { gone: true })
+  assert.deepEqual(asked, [7])
+  assert.deepEqual(reads, []) // not one byte of the session file was read
+  assert.deepEqual(await lens.rawLine('a', 2, { current: id => id === 7 }), { gone: false, call: { text: 'LINE', cut: false, size: 4 }, result: null })
+  assert.deepEqual(await lens.rawLine('a', 2), { gone: false, call: { text: 'LINE', cut: false, size: 4 }, result: null }) // no epoch asked: as before
+  assert.equal(reads.length, 2)
+  // with no scanId handed in, no scan is named, so a raw read that names one is never taken for the current one
+  const bare = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => scanned, where, readRaw })
+  assert.equal((await bare.steps('a')).scanId, null)
+  assert.deepEqual(await bare.rawLine('a', 2, { current: id => id === 7 }), { gone: true })
+})
+
 test('THE LENS STILL NEVER WRITES: byte reading is in lens-raw.mjs, and the lens imports only its readLine', () => {
   const src = fs.readFileSync(path.join(HERE, '..', 'project-lens.mjs'), 'utf8')
   assert.match(src, /import \{ readLine \} from '\.\/lens-raw\.mjs'/)

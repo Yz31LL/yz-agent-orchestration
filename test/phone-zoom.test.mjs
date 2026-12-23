@@ -26,7 +26,7 @@ const agent = (n, extra = {}) => ({ sessionId: `s${n}`, name: `Agent ${n}`, stat
 const FLOWS = { project: ABOUT, open: [row('a'), row('b', { status: 'blocked', solo: true })], done: [row('c', { status: 'done' })], left: 0, invalid: 0 }
 const AGENTS = { project: ABOUT, agents: [agent(1), agent(2, { status: 'idle', waiting: true, latest: null })] }
 const STEPS = {
-  project: ABOUT, found: true, session: { sessionId: 's1', name: 'Agent 1', ended: false }, unread: false, earliest: 1, more: true, first: 1, cursor: 9, cutOff: true,
+  project: ABOUT, found: true, session: { sessionId: 's1', name: 'Agent 1', ended: false }, unread: false, earliest: 1, more: true, first: 1, cursor: 9, cutOff: true, epoch: '3f9a0c.12', reset: true,
   steps: [
     { seq: 1, upd: 4, t: '2026-12-23T06:00:00.000Z', kind: 'action', label: 'Ran: npm test', failed: true, running: false, result: 'SECRET=hunter2' },
     { seq: 2, upd: 2, t: '2026-12-23T06:01:00.000Z', kind: 'said', text: 'All green.\nNext: the page.', extra: 'x' },
@@ -93,8 +93,23 @@ test('steps in phone form are picked field by field, so a result text can never 
     cursor: 9,
     cutOff: true,
     more: true,
+    epoch: '3f9a0c.12',
+    reset: true,
   })
   assert.ok(!JSON.stringify(got).includes('hunter2'))
+})
+
+// epoch and reset tell the phone its step numbers are no longer the server's (lens-zoom-routes.mjs THE EPOCH). They
+// are marks, not text: each is held to its shape, so nothing else can ride in on them.
+test('the epoch is a short plain string and reset a true or false; anything else is dropped to the empty shape', () => {
+  for (const epoch of [7, null, { a: 1 }, ['x'], 'has space', 'a'.repeat(65), 'line\nbreak', 'API_KEY=sk-live-123']) {
+    assert.equal(phoneSteps({ ...STEPS, epoch }).epoch, '', String(epoch))
+  }
+  assert.equal(phoneSteps({ ...STEPS, epoch: 'a'.repeat(64) }).epoch, 'a'.repeat(64))
+  for (const reset of ['true', 1, {}, null]) assert.equal(phoneSteps({ ...STEPS, reset }).reset, false, String(reset))
+  // the answer names exactly these fields, whatever the lens answer held beside them
+  const keys = Object.keys(phoneSteps({ ...STEPS, earliest: 4, first: 1, found: true, scanId: 3, extra: 'x' })).sort()
+  assert.deepEqual(keys, ['cursor', 'cutOff', 'epoch', 'more', 'project', 'reset', 'session', 'steps', 'unread'])
 })
 
 test('a label is cut to 80 characters, a text to 1000, and only the newest 200 steps are sent', () => {
@@ -104,7 +119,7 @@ test('a label is cut to 80 characters, a text to 1000, and only the newest 200 s
   assert.equal(got.steps[0].seq, 31)
   assert.equal(got.steps.find(s => s.kind === 'action').label.length, 80)
   assert.equal(got.steps.find(s => s.kind === 'said').text.length, 1000)
-  assert.deepEqual(phoneSteps(null), { project: null, session: { sessionId: '', name: '', ended: false }, unread: false, steps: [], cursor: 0, cutOff: false, more: false })
+  assert.deepEqual(phoneSteps(null), { project: null, session: { sessionId: '', name: '', ended: false }, unread: false, steps: [], cursor: 0, cutOff: false, more: false, epoch: '', reset: false })
 })
 
 // ═══ the two actions ═══

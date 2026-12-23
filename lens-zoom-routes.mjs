@@ -5,10 +5,10 @@
 //   GET /api/lens/<projectId>/flow?id=                    one flow (flowDetail)
 //   GET /api/lens/<projectId>/agents                      its live sessions, each with its latest action
 //   GET /api/lens/<projectId>/steps?session=&since=&before=   one page of a session's steps (lens-steps.mjs)
-//   GET /api/lens/<projectId>/raw?session=&seq=           the raw line behind a step, and of its result
+//   GET /api/lens/<projectId>/raw?session=&seq=&epoch=    the raw line behind a step, and of its result
 //   (HEAD too; anything else is 405. Every answer carries `project: { id, name, watched, missing }`.)
 //
-//   makeLensZoomRoute({ world, scanner, where, ended, port, ... }) -> { handle, flows, flow, agents, steps, raw }
+//   makeLensZoomRoute({ world, scanner, where, scanId, ended, port, boot?, logError?, ... }) -> { handle, flows, flow, agents, steps, raw }
 //     The five reads are also plain functions, for the phone's own two actions (phone-actions.mjs), which hand
 //     `steps` the phone's step maker. Each answers null for a project that is not in the list.
 //
@@ -19,7 +19,15 @@
 // ⚠️ RAW LINES NEVER LEAVE THIS MACHINE: `raw` answers only a Host of this PC (local-origin.mjs hostAllowed), checked
 // HERE as well as at the server's door, and it is not among the reads the phone is given (phone-wiring.mjs).
 // ⚠️ ONE SCAN FUNCTION PER READ (`scanner`): server.mjs lists the worktree names once and hands back the round's
-// scan (lens-routes.mjs scanWith), so the shared transcript scan is never called with an empty set.
+// scan (lens-routes.mjs scanWith), so the shared transcript scan is never called with an empty set. Only the reads
+// that look at a session (agents, steps, raw) ask for it: listing the worktrees runs git, and flows never scan.
+// ⚠️ THE EPOCH: a step is named by its number, and a number means one line only under the scan that gave it. A steps
+// answer carries `epoch`, this server's boot id joined to that scan's id (transcripts.mjs scanIdOf), so it changes
+// when the server starts again or the session file is scanned afresh (it shrank). A page whose epoch changed starts
+// its list again (project-zoom-live.js, phone-zoom.js), and a raw read that names an epoch that is not the current
+// one is 410 BEFORE any line is read: under the new numbering its step number can name another step's line.
+
+import { randomBytes } from 'node:crypto'
 
 import { flowDetail, flowsList } from './lens-flows.mjs'
 import { lensFor } from './project-lens.mjs'
@@ -40,16 +48,24 @@ const int = v => {
   return Number.isSafeInteger(n) && n > 0 ? n : 0
 }
 
-export function makeLensZoomRoute({ world, scanner = async () => async () => null, where = () => null, ended = async () => null, lens = lensFor, root, port, waitEntries = readWaits, readTail = tailAfter, now = () => Date.now() }) {
-  /** The lens of one added project, built for ONE read; null when the id is not a project of the list. */
-  async function open(projectId) {
+const NO_SCAN = async () => null
+
+export function makeLensZoomRoute({ world, scanner = async () => async () => null, where = () => null, scanId = () => null, ended = async () => null, lens = lensFor, root, port, waitEntries = readWaits, readTail = tailAfter, now = () => Date.now(), boot = randomBytes(6).toString('hex'), logError = (...a) => console.error(...a) }) {
+  /** The epoch of a scan's numbering (see THE EPOCH above); null when there is no scan to number anything. */
+  const epochOf = id => (id === null || id === undefined ? null : `${boot}.${id}`)
+
+  /**
+   * The lens of one added project, built for ONE read; null when the id is not a project of the list. `scans`: this
+   * read looks at a session, so the worktrees are listed for it; flows never scan.
+   */
+  async function open(projectId, scans = false) {
     if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return null
     const w = world() || {}
     const projects = list(w.projects)
     const p = projects.find(x => x?.id === projectId)
     if (!p) return null
-    const scan = await scanner()
-    const l = lens(p, { root, live: list(w.sessions), projects, entries: waitEntries() || {}, readTail, scan, where, ended: sessionId => ended(p, sessionId) })
+    const scan = scans ? await scanner() : NO_SCAN
+    const l = lens(p, { root, live: list(w.sessions), projects, entries: waitEntries() || {}, readTail, scan, where, scanId, ended: sessionId => ended(p, sessionId) })
     return { l, about: { id: p.id, name: p.name, watched: !!p.watched, missing: l.missing() } }
   }
 
@@ -66,18 +82,22 @@ export function makeLensZoomRoute({ world, scanner = async () => async () => nul
     return { project: o.about, flow: f ? flowDetail(f, o.l.sessions()) : null }
   }
   async function agents(projectId) {
-    const o = await open(projectId)
+    const o = await open(projectId, true)
     return o && { project: o.about, agents: await o.l.agents() }
   }
   async function steps(projectId, sessionId, { since, before, make } = {}) {
-    const o = await open(projectId)
+    const o = await open(projectId, true)
     if (!o) return null
     const got = await o.l.steps(sessionId, { since: int(since), before: int(before), ...(make ? { make } : {}) })
-    return { project: o.about, found: !!got, ...(got || {}) }
+    if (!got) return { project: o.about, found: false }
+    const { scanId: id = null, ...page } = got
+    return { project: o.about, found: true, ...page, epoch: epochOf(id) }
   }
-  async function raw(projectId, sessionId, seq) {
-    const o = await open(projectId)
-    return o && { project: o.about, raw: await o.l.rawLine(sessionId, int(seq)) }
+  /** `epoch`: the one the asker drew its steps under, or null for no check (as before epochs). */
+  async function raw(projectId, sessionId, seq, epoch = null) {
+    const o = await open(projectId, true)
+    const current = typeof epoch === 'string' ? id => epochOf(id) === epoch : null
+    return o && { project: o.about, raw: await o.l.rawLine(sessionId, int(seq), current ? { current } : undefined) }
   }
 
   async function handle(req, res, url) {
@@ -106,7 +126,7 @@ export function makeLensZoomRoute({ world, scanner = async () => async () => nul
         : what === 'flow' ? await flow(id, q.get('id'))
         : what === 'agents' ? await agents(id)
         : what === 'steps' ? await steps(id, q.get('session'), { since: q.get('since'), before: q.get('before') })
-        : await raw(id, q.get('session'), q.get('seq'))
+        : await raw(id, q.get('session'), q.get('seq'), q.get('epoch'))
       if (!got) return send(404, { error: GONE_PROJECT, what: 'project' })
       const missing = () => send(404, { error: NOT_FOUND, what: 'item', project: got.project })
       if (what === 'flow' && !got.flow) return missing()
@@ -117,7 +137,9 @@ export function makeLensZoomRoute({ world, scanner = async () => async () => nul
         return send(200, { project: got.project, call: got.raw.call, result: got.raw.result })
       }
       return send(200, got)
-    } catch {
+    } catch (err) {
+      // the page says only that the project could not be read; the reason stays on the PC, in its log
+      logError(`lens ${what} of project ${JSON.stringify(id)} could not be read:`, err)
       return send(500, { error: 'This project could not be read.' })
     }
   }

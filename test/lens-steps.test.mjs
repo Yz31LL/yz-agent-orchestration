@@ -86,9 +86,23 @@ test('a page of a feed: the newest 200, the page before a step, and what changed
 
 test('a page of nothing, or of junk, is an empty page', () => {
   for (const bad of [null, undefined, 'x', {}, [null, 'x', {}, { seq: 'a' }]]) {
-    assert.deepEqual(S.pageOf(bad), { steps: [], earliest: null, more: false, first: null })
+    assert.deepEqual(S.pageOf(bad), { steps: [], earliest: null, more: false, first: null, reset: false })
   }
   assert.equal(S.pageOf([{ seq: 1, upd: 1, kind: 'text', text: 'a' }], { since: 'x', before: -4, limit: 0 }).steps.length, 1)
+})
+
+// ⚠️ More changes since the cursor than one page holds: the page keeps the newest, and the steps between the old
+// last line and the first of them would be lost without a word. `reset` tells the page to start its list again.
+test('since a cursor: reset when more steps matched than one page holds, never on the first page or on Load earlier', () => {
+  const events = n => Array.from({ length: n + 10 }, (_, i) => ({ seq: i + 1, upd: i + 1, t: T, kind: 'text', text: `s${i + 1}` }))
+  const exactly = S.pageOf(events(200), { since: 10 }) // 200 matched: one whole page, nothing lost
+  assert.deepEqual([exactly.steps.length, exactly.reset], [200, false])
+  const over = S.pageOf(events(201), { since: 10 }) // 201 matched: the oldest of them is not on this page
+  assert.deepEqual([over.steps.length, over.steps[0].seq, over.steps.at(-1).seq, over.reset], [200, 12, 211, true])
+  assert.equal(S.pageOf(events(201), { since: 10, limit: 300 }).reset, false) // the limit is the page, not a constant
+  assert.equal(S.pageOf(events(500)).reset, false) // the first page: the newest, by design
+  assert.equal(S.pageOf(events(500), { before: 400 }).reset, false) // Load earlier
+  assert.equal(S.pageOf(events(500), { since: 10, before: 400 }).reset, false) // before wins over since
 })
 
 test('LOCKSTEP: KEPT_STEPS is the number of events transcripts.mjs keeps', () => {

@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const { feedSince, lineOf, scanTranscript } = await import('../transcripts.mjs')
+const { feedSince, lineOf, scanIdOf, scanTranscript } = await import('../transcripts.mjs')
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-lines-test-'))
 after(() => fs.rmSync(TMP, { recursive: true, force: true }))
 
@@ -91,4 +91,24 @@ test('IN MEMORY ONLY: no event carries a position, so no answer built from the f
   const copy = lineOf(scan, 1)
   copy.call.pos = -1
   assert.notEqual(lineOf(scan, 1).call.pos, -1) // a copy: a caller cannot move the kept position
+})
+
+// The steps pages number a session's steps by its scan. A scan that is REPLACED (the file shrank) numbers from 1
+// again, so the pages are told by the scan's id (scanIdOf), which the steps answer carries in its epoch.
+test('a scan has an id: the same over every read of that scan, a new one when the scan is replaced', async () => {
+  const file = write('epoch.jsonl', [said('one'), said('two')])
+  const first = await scanTranscript(file, '', null)
+  const id = scanIdOf(first)
+  assert.equal(typeof id, 'number')
+  fs.appendFileSync(file, `${JSON.stringify(said('three'))}\n`)
+  const again = await scanTranscript(file, '', null)
+  assert.equal(scanIdOf(again), id) // read on: the same numbering, the same id
+  fs.writeFileSync(file, `${JSON.stringify(said('fresh'))}\n`) // the file shrank: a new scan, numbered from 1 again
+  const fresh = await scanTranscript(file, '', null)
+  assert.equal(fresh.feed.events[0].seq, 1)
+  assert.notEqual(scanIdOf(fresh), id)
+  const other = await scanTranscript(write('epoch-other.jsonl', [said('x')]), '', null)
+  assert.ok(![id, scanIdOf(fresh)].includes(scanIdOf(other))) // every new scan, of any file, has its own
+  assert.equal(scanIdOf(null), null)
+  assert.equal(scanIdOf({}), null)
 })

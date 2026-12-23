@@ -86,6 +86,7 @@ import {
   idsInBranch,
   idsInText,
   lineOf,
+  scanIdOf,
   ticketPrefixes,
   listSubagents,
   newestKeys,
@@ -1037,6 +1038,7 @@ const lensZoomRoute = makeLensZoomRoute({
   world: lensWorld,
   port: PORT,
   where: lineOf,
+  scanId: scanIdOf,
   scanner: async () => scanWith(new Set((await listWorktrees()).map(w => path.basename(w.path))), scanTranscript),
   ended: (p, sessionId) => (p.match ? sessionFile({ claudeDirs: CLAUDE_DIRS, match: p.match, sessionId }) : null),
 })

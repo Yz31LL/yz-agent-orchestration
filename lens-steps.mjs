@@ -118,15 +118,17 @@ export function phoneStep(ev) {
  * - else the newest page.
  * `earliest` is the seq of the first step picked, `first` the seq of the first step the feed still keeps, and `more`
  * says there are kept steps before this page.
+ * ⚠️ `reset` (since mode only): more steps changed after the cursor than one page holds, so the page holds the
+ * NEWEST of them and the ones between the cursor and it are not on it. A page that only added this answer to its
+ * list would miss them without a word, so it starts its list again (project-zoom-live.js, phone-zoom.js).
  */
 export function pageOf(events, { since = 0, before = 0, limit = STEPS_PAGE } = {}, make = stepOf) {
   const all = (Array.isArray(events) ? events : []).filter(isEvent)
   const n = whole(limit) || STEPS_PAGE
   const upTo = whole(before)
   const after = whole(since)
-  const pick = upTo > 0 ? all.filter(e => e.seq < upTo).slice(-n)
-    : after > 0 ? all.filter(e => (Number.isSafeInteger(e.upd) ? e.upd : e.seq) > after).slice(-n)
-    : all.slice(-n)
+  const changed = upTo === 0 && after > 0 ? all.filter(e => (Number.isSafeInteger(e.upd) ? e.upd : e.seq) > after) : null
+  const pick = upTo > 0 ? all.filter(e => e.seq < upTo).slice(-n) : changed ? changed.slice(-n) : all.slice(-n)
   const first = all.length ? all[0].seq : null
-  return { steps: pick.map(make).filter(Boolean), earliest: pick.length ? pick[0].seq : null, more: pick.length > 0 && pick[0].seq > first, first }
+  return { steps: pick.map(make).filter(Boolean), earliest: pick.length ? pick[0].seq : null, more: pick.length > 0 && pick[0].seq > first, first, reset: !!changed && changed.length > n }
 }

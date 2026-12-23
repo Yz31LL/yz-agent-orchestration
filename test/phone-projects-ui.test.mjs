@@ -116,6 +116,6 @@ test('the page loads the tab script, the server serves it, and the app draws and
   assert.match(app, /'PhoneProjects'/)
   assert.match(app, /call\('GET', '\/phone\/api\/projects'\)/)
   assert.match(app, /window\.PhoneProjects\.view\(st\.projects, Date\.now\(\)\)/)
-  assert.equal([...app.matchAll(/loadProjects\(\)/g)].length, 5) // defined once, then: the poll, coming back to the page, changing tab, signing in
+  assert.equal([...app.matchAll(/loadProjects\(\)/g)].length, 6) // defined once, then: the poll, coming back to the page, changing tab, signing in, Back from a look inside
   assert.equal([...app.matchAll(/orch: null, projects: null/g)].length, 2) // the state, and signing out forgets the cards
 })

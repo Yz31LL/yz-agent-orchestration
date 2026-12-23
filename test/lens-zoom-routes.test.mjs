@@ -34,13 +34,19 @@ function fakeLens(seen = []) {
       flow: id => (id === 'f1' ? FLOW : null),
       sessions: () => SESSIONS,
       agents: async () => [{ sessionId: 'a', name: 'Agent a', status: 'busy', startedAt: 0, waiting: false, latest: null }],
-      steps: async (sessionId, opts) => (sessionId === 'a' ? { session: { sessionId, name: 'Agent a', ended: false }, unread: false, steps: [{ seq: 1, kind: 'said', text: 'hi' }], earliest: 1, more: false, first: 1, cursor: 1, cutOff: false, opts } : null),
-      rawLine: async (sessionId, seq) => (sessionId !== 'a' ? null : seq === 2 ? { gone: false, call: { text: '{"a":1}', cut: false, size: 7 }, result: null } : { gone: true }),
+      steps: async (sessionId, opts) => (sessionId === 'a' ? { session: { sessionId, name: 'Agent a', ended: false }, unread: false, steps: [{ seq: 1, kind: 'said', text: 'hi' }], earliest: 1, more: false, first: 1, reset: false, cursor: 1, cutOff: false, scanId: 5, opts } : null),
+      // like the real lens: a raw read whose numbers are not this scan's (scan 5 here) is gone before a line is read
+      rawLine: async (sessionId, seq, { current } = {}) => {
+        if (sessionId !== 'a') return null
+        if (current && !current(5)) return { gone: true }
+        seen.push({ line: seq })
+        return seq === 2 ? { gone: false, call: { text: '{"a":1}', cut: false, size: 7 }, result: null } : { gone: true }
+      },
     }
   }
 }
 const world = () => ({ projects: PROJECTS, sessions: SESSIONS, orchestrations: [] })
-const make = (extra = {}) => Z.makeLensZoomRoute({ world, lens: fakeLens(), port: 4317, waitEntries: () => ({}), now: () => NOW, ...extra })
+const make = (extra = {}) => Z.makeLensZoomRoute({ world, lens: fakeLens(), port: 4317, waitEntries: () => ({}), now: () => NOW, boot: 'b00t', ...extra })
 
 async function call(route, target, opts = {}) {
   const { method = 'GET' } = opts
@@ -167,12 +173,18 @@ test('the lens of a read is handed the world, ONE scan function for the whole re
   assert.deepEqual(endedFor, [['side', 'gone-session']])
 })
 
-test('a project that cannot be read is a 500 in plain words, never a throw', async () => {
-  const route = make({ waitEntries: () => ({ explode: true }) })
+test('a project that cannot be read is a 500 in plain words, never a throw, and the reason is logged on the PC', async () => {
+  const logged = []
+  const route = make({ waitEntries: () => ({ explode: true }), logError: (...a) => logged.push(a) })
   const got = await call(route, '/api/lens/side/flows')
   assert.equal(got.code, 500)
   assert.deepEqual(got.json, { error: 'This project could not be read.' })
+  assert.equal(logged.length, 1) // ⚠️ without it, a throw in a lens is invisible: the page says only that the dashboard is not answering
+  assert.match(String(logged[0][0]), /side/)
+  assert.ok(logged[0].some(x => x instanceof Error && x.message === 'unreadable'))
+  assert.ok(!JSON.stringify(got.json).includes('unreadable'), 'the reason stays on the PC')
   assert.equal((await call(route, '/api/lens/main/flows')).code, 200) // the other project carries on
+  assert.equal(logged.length, 1)
 })
 
 test('the same reads as functions, for the phone: a project that is not in the list is null, and steps take a maker', async () => {
@@ -192,10 +204,63 @@ test('the server builds the route with the real worktree names and answers it be
   const built = src.slice(src.indexOf('const lensZoomRoute = makeLensZoomRoute('), src.indexOf('/** Predict and warn'))
   assert.match(built, /world: lensWorld/)
   assert.match(built, /where: lineOf/)
+  assert.match(built, /scanId: scanIdOf/) // the epoch names the real scan
   assert.match(built, /scanner: async \(\) => scanWith\(new Set\(\(await listWorktrees\(\)\)\.map\(w => path\.basename\(w\.path\)\)\), scanTranscript\)/)
   assert.doesNotMatch(built, /new Set\(\)/) // never an empty set handed to the shared scan
   assert.match(built, /ended: \(p, sessionId\) => \(p\.match \? sessionFile\(\{ claudeDirs: CLAUDE_DIRS, match: p\.match, sessionId \}\) : null\)/)
   const answer = src.indexOf('if (await lensZoomRoute.handle(req, res, url)) return')
   assert.ok(answer > src.indexOf('if (await allProjectsRoute.handle(req, res, url)) return'))
   assert.ok(answer < src.indexOf('if (FACTORY_PREFIXES.some('))
+})
+
+// ═══ the epoch: whether the step numbers a page holds are still the server's ═══
+
+test('steps carry an epoch: the boot of this server and the scan that numbered them; reset is passed on', async () => {
+  const route = make()
+  const got = await call(route, '/api/lens/main/steps?session=a&since=3')
+  assert.equal(got.json.epoch, 'b00t.5')
+  assert.equal(got.json.reset, false)
+  assert.ok(!('scanId' in got.json), 'the scan id is folded into the epoch, not sent beside it')
+  assert.equal((await route.steps('main', 'a')).epoch, 'b00t.5') // the phone's read carries it too
+  assert.equal((await make({ boot: 'other' }).steps('main', 'a')).epoch, 'other.5') // a restarted server: another epoch
+  const unread = make({ lens: (p, d) => ({ ...fakeLens()(p, d), steps: async () => ({ session: { sessionId: 'a', name: 'Agent a', ended: false }, unread: true, steps: [], earliest: null, more: false, first: null, cursor: 0, cutOff: false }) }) })
+  assert.equal((await unread.steps('main', 'a')).epoch, null) // no scan, no numbering
+  // without a boot handed in, the server makes one at start: a short plain string, the same for every read
+  const real = Z.makeLensZoomRoute({ world, lens: fakeLens(), port: 4317, waitEntries: () => ({}), now: () => NOW })
+  const e1 = (await real.steps('main', 'a')).epoch
+  assert.match(e1, /^[A-Za-z0-9]{6,32}\.5$/)
+  assert.equal((await real.steps('main', 'a')).epoch, e1)
+})
+
+test('raw with an epoch: a stale one is 410 before any line is read; the current one, or none, reads the line', async () => {
+  const seen = []
+  const route = make({ lens: fakeLens(seen) })
+  const lines = () => seen.filter(x => 'line' in x)
+  for (const epoch of ['b00t.4', 'old.5', 'b00t.5x', '']) {
+    const gone = await call(route, `/api/lens/main/raw?session=a&seq=2&epoch=${encodeURIComponent(epoch)}`)
+    assert.equal(gone.code, 410, epoch)
+    assert.deepEqual(gone.json, { error: 'This step can no longer be read.', what: 'step', project: { id: 'main', name: 'Main', watched: true, missing: false } }, epoch)
+  }
+  assert.deepEqual(lines(), []) // not one line was read for a stale epoch
+  assert.equal((await call(route, '/api/lens/main/raw?session=a&seq=2&epoch=b00t.5')).code, 200)
+  assert.equal((await call(route, '/api/lens/main/raw?session=a&seq=2')).code, 200) // no epoch: as before
+  assert.deepEqual(lines(), [{ line: 2 }, { line: 2 }])
+  // ⚠️ the Host is still the first thing the raw route checks, epoch or not
+  const before = seen.length
+  assert.equal((await call(route, '/api/lens/main/raw?session=a&seq=2&epoch=b00t.4', { host: 'evil.example:4317' })).code, 403)
+  assert.equal(seen.length, before)
+})
+
+test('only the reads that look at a session list the worktrees: flows and one flow never call the scanner', async () => {
+  let scanners = 0
+  const route = make({ scanner: async () => (scanners++, async () => null) })
+  await call(route, '/api/lens/main/flows')
+  await call(route, '/api/lens/main/flow?id=f1')
+  await route.flows('main')
+  await route.flow('main', 'f1')
+  assert.equal(scanners, 0)
+  await call(route, '/api/lens/main/agents')
+  await call(route, '/api/lens/main/steps?session=a')
+  await call(route, '/api/lens/main/raw?session=a&seq=2')
+  assert.equal(scanners, 3) // one each
 })

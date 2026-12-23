@@ -5,7 +5,7 @@
 // (project-store.mjs DATA_DIR), so the server can only watch one project. The lens goes around them: it builds its
 // own paths from the project it is handed and reads the files itself.
 //
-//   lensFor(project, { root?, live?, projects?, entries?, readTail?, scan?, validate?, where?, ended?, readRaw? }) -> {
+//   lensFor(project, { root?, live?, projects?, entries?, readTail?, scan?, validate?, where?, scanId?, ended?, readRaw? }) -> {
 //     project, dataDir,
 //     flows()      { flows, invalid }: every valid flow file (archived and solo ones too: the caller filters),
 //                  newest first, and the ids of the files that did not parse or validate
@@ -17,9 +17,11 @@
 //     latest()     { agent, text, at } | null: the last action of the session that moved last (ONE scan)
 //     agents()     each of those sessions with its latest action and whether it waits on you (a scan each: asked
 //                  only when a project page is open, never by the round)
-//     steps(sessionId, { since?, before?, make? })   one page of a session's steps (lens-steps.mjs pageOf); null
-//                  when the session is not this project's
-//     rawLine(sessionId, seq)   the line of the session file behind a step, and of its result (lens-raw.mjs)
+//     steps(sessionId, { since?, before?, make? })   one page of a session's steps (lens-steps.mjs pageOf), with
+//                  the id of the scan that numbered them (`scanId`, read by the handed-in transcripts.mjs scanIdOf);
+//                  null when the session is not this project's
+//     rawLine(sessionId, seq, { current? })   the line of the session file behind a step, and of its result
+//                  (lens-raw.mjs); `current(scanId)` says whether the asker's numbers are this scan's
 //     problems()   plain lines for the card, about what could not be read so far
 //     missing()    true when the project's data folder is not there (the card is then a broken one)
 //   }
@@ -110,7 +112,7 @@ function latestOf(got) {
 }
 const whole = v => (Number.isSafeInteger(v) && v > 0 ? v : 0)
 
-export function lensFor(project, { root = DATA_ROOT, live = [], projects = [], entries = {}, readTail = tailAfter, scan = async () => null, validate = validateFlow, where = () => null, ended = async () => null, readRaw = readLine } = {}) {
+export function lensFor(project, { root = DATA_ROOT, live = [], projects = [], entries = {}, readTail = tailAfter, scan = async () => null, validate = validateFlow, where = () => null, scanId = () => null, ended = async () => null, readRaw = readLine } = {}) {
   if (!project || typeof project.id !== 'string' || !PROJECT_ID.test(project.id)) throw new Error('A lens needs a project from the list.')
   const dataDir = projectDataDir(project, root)
   const flowsDir = path.join(dataDir, 'flows')
@@ -286,18 +288,23 @@ export function lensFor(project, { root = DATA_ROOT, live = [], projects = [], e
     const page = pageOf(got.feed.events, { since: whole(since), before: whole(before) }, make)
     // the feed starts late when the file is longer than its tail window, or when it has dropped its oldest steps
     const cutOff = whole(got.feedFrom) > 0 || (page.first !== null && page.first > 1)
-    return { session, unread: false, ...page, cursor: whole(got.feed.seq), cutOff }
+    return { session, unread: false, ...page, cursor: whole(got.feed.seq), cutOff, scanId: scanId(got) }
   }
 
-  /** The raw line behind a step: null when the session is not this project's, { gone: true } when it cannot be read. */
-  async function rawLine(sessionId, seq) {
+  /**
+   * The raw line behind a step: null when the session is not this project's, { gone: true } when it cannot be read.
+   * ⚠️ `current`: a step number names a line only under the scan that gave it. When the asker's numbers are another
+   * scan's (the file shrank, or the server started again), the same number can be another step's line now, so the
+   * answer is gone BEFORE any line is read.
+   */
+  async function rawLine(sessionId, seq, { current = null } = {}) {
     if (!whole(seq)) return null
     const f = await fileOf(sessionId)
     if (!f) return null
     let at = null
     try {
       const got = await scan(f.file, f.cwd)
-      at = got ? where(got, seq) : null
+      at = got && (typeof current !== 'function' || current(scanId(got))) ? where(got, seq) : null
     } catch {
       at = null
     }

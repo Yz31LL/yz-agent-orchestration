@@ -12,8 +12,13 @@
 // AN AGENT'S STEPS ARE ADDED, NOT REDRAWN: the first read draws the newest page; later reads ask only for what
 // changed since the cursor and add or replace single lines, so scroll, focus and an unfolded raw line stay. The
 // page follows the newest step only while its last step is in view.
-// ⚠️ A CURSOR THAT WENT BACKWARDS means the server started again and numbers its steps afresh: the page reads the
-// newest page again instead of waiting for ever on a cursor the server will never pass.
+// ⚠️ THE STEP NUMBERS ON THE PAGE MAY STOP BEING THE SERVER'S: a server that started again, or a session file read
+// afresh, numbers its steps anew (the answer's `epoch` changes, lens-zoom-routes.mjs THE EPOCH), even when its new
+// cursor comes out HIGHER; more changes since the cursor than one page holds leave a gap (`reset`); a cursor that
+// went backwards is the plainest case. On any of the three the page takes every line and every raw box off AT ONCE
+// and reads the newest page again in the same round, so no old line, and no Show raw that would ask an old number,
+// stays up meanwhile. An `unread` answer is none of these: it changes only the note (it has no cursor to compare).
+// Show raw sends the epoch its steps were drawn under, and the server refuses a stale one (410).
 // ⚠️ THE RAW LINE can hold a secret: it is asked for only when Show raw is pressed, drawn escaped (project-zoom.js
 // rawHtml), and dropped from the page when its box is folded or the page is left.
 ;(() => {
@@ -64,10 +69,20 @@
     shown = html
     if (key) el.querySelector(key)?.focus?.({ preventScroll: true })
   }
-  function gone(what, project) {
+  function gone(what, p) {
     window.clearInterval(timer) // nothing more to read here
     timer = null
-    write(Z.goneHtml(what, project))
+    // ⚠️ the title must not keep a name the page no longer shows: the project's own on Not found, the list's when the
+    // project itself is gone
+    if (what === 'project') window.Shell?.setTitle('All projects', 'projects')
+    else named(p)
+    write(Z.goneHtml(what, p))
+  }
+  /** A first read that failed: nothing of the project is on the page, so neither is its name. */
+  function down() {
+    window.Shell?.setTitle('All projects', 'projects')
+    el.innerHTML = `<div class="pz-page"><p class="ap-wait" role="status">${OFF}</p></div>`
+    shown = el.innerHTML
   }
   function named(p) {
     project = p || project
@@ -91,7 +106,8 @@
       write(Z.projectHtml(state, Date.now()))
     } catch {
       if (mine !== token) return
-      write(state ? Z.projectHtml({ ...state, failed: true }, Date.now()) : `<div class="pz-page"><p class="ap-wait" role="status">${OFF}</p></div>`)
+      if (state) write(Z.projectHtml({ ...state, failed: true }, Date.now()))
+      else down()
     } finally {
       if (mine === token) busy = false
     }
@@ -111,7 +127,7 @@
       write(Z.flowHtml(state, Date.now()))
     } catch {
       if (mine !== token) return
-      if (!state) write(`<div class="pz-page"><p class="ap-wait" role="status">${OFF}</p></div>`)
+      if (!state) down()
     } finally {
       if (mine === token) busy = false
     }
@@ -164,28 +180,42 @@
     if (follow) list.lastElementChild?.scrollIntoView?.({ block: 'end' })
   }
 
+  const epochOf = j => (typeof j.epoch === 'string' ? j.epoch : null)
+  /** The step numbers on the page are not the server's any more (see the top of this file). */
+  const stale = j => epochOf(j) !== state.epoch || j.reset === true || (Number(j.cursor) || 0) < state.cursor
+  /** Every line and every raw box off the page AT ONCE, before the newest page is asked for again. */
+  function wipe() {
+    el.querySelectorAll('[data-pz-rawbox]').forEach(dropRaw) // a raw read still on its way is dropped with its box
+    const list = listEl()
+    if (list) list.innerHTML = ''
+    state = null
+  }
+
   async function loadSteps() {
     if (busy) return
     busy = true
     const mine = token
-    const first = !state?.ready
+    let first = !state?.ready
     try {
-      const r = await get(api('steps', `?session=${enc(at.sub)}${first ? '' : `&since=${state.cursor}`}`))
-      if (mine !== token) return
-      if (r.status === 404) return gone(r.json.what === 'project' ? 'project' : 'item', r.json.project)
-      if (r.status !== 200) throw new Error('read')
-      const j = r.json
-      const cursor = Number(j.cursor) || 0
-      // the server started again and numbers its steps afresh: read the newest page again
-      if (!first && cursor < state.cursor) {
-        state = null
-        return
+      let j = null
+      // twice at most: after a wipe the second read is a first page, and a first page is never stale
+      for (;;) {
+        const r = await get(api('steps', `?session=${enc(at.sub)}${first ? '' : `&since=${state.cursor}`}`))
+        if (mine !== token) return
+        if (r.status === 404) return gone(r.json.what === 'project' ? 'project' : 'item', r.json.project)
+        if (r.status !== 200) throw new Error('read')
+        j = r.json
+        // ⚠️ unread FIRST: its cursor is 0 and it has no epoch, which would read as a new numbering and wipe the page
+        if (first || j.unread || !stale(j)) break
+        wipe()
+        first = true
       }
+      const cursor = Number(j.cursor) || 0
       if (first || !!j.unread !== state.unread || !!j.session?.ended !== state.ended) {
         // the frame is drawn on the first read, and again only when the session ended or became readable
         const kept = first ? [] : [...state.lines.keys()]
         el.innerHTML = Z.stepsFrame({ project: j.project, session: j.session, unread: j.unread, more: first ? j.more : state.more, cutOff: first ? j.cutOff : state.cutOff })
-        state = { ready: true, cursor, earliest: first ? j.earliest ?? null : state.earliest, more: first ? !!j.more : state.more, cutOff: first ? !!j.cutOff : state.cutOff, unread: !!j.unread, ended: !!j.session?.ended, lines: new Map(), steps: first ? [] : state.steps }
+        state = { ready: true, cursor: first || !j.unread ? cursor : state.cursor, epoch: first ? epochOf(j) : state.epoch, earliest: first ? j.earliest ?? null : state.earliest, more: first ? !!j.more : state.more, cutOff: first ? !!j.cutOff : state.cutOff, unread: !!j.unread, ended: !!j.session?.ended, lines: new Map(), steps: first ? [] : state.steps }
         named(j.project)
         if (!first) apply(state.steps.filter(s => kept.includes(s.seq)))
       }
@@ -195,7 +225,7 @@
       if (first) listEl()?.lastElementChild?.scrollIntoView?.({ block: 'end' })
     } catch {
       if (mine !== token) return
-      if (!state?.ready) el.innerHTML = `<div class="pz-page"><p class="ap-wait" role="status">${OFF}</p></div>`
+      if (!state?.ready) down()
     } finally {
       if (mine === token) busy = false
     }
@@ -205,13 +235,14 @@
   async function earlier() {
     if (!state?.ready || state.earliest === null) return
     const mine = token
+    const was = state // ⚠️ a list started again meanwhile (another numbering) takes none of this page
     let r
     try {
       r = await get(api('steps', `?session=${enc(at.sub)}&before=${state.earliest}`))
     } catch {
       return
     }
-    if (mine !== token || r.status !== 200 || !state?.ready) return
+    if (mine !== token || r.status !== 200 || state !== was) return
     const list = listEl()
     const steps = (Array.isArray(r.json.steps) ? r.json.steps : []).filter(s => s && Number.isFinite(s.seq) && s.seq < state.earliest)
     const anchor = list?.firstElementChild
@@ -257,7 +288,9 @@
     const still = () => mine === token && box.dataset.ask === ask && !box.hidden
     box.innerHTML = '<p class="pz-muted" role="status">Reading…</p>'
     try {
-      const r = await get(api('raw', `?session=${enc(at.sub)}&seq=${Number(btn.dataset.pzRaw)}`))
+      // the epoch the steps were drawn under: a step number means its line only under it (the server checks)
+      const epoch = state?.epoch ? `&epoch=${enc(state.epoch)}` : ''
+      const r = await get(api('raw', `?session=${enc(at.sub)}&seq=${Number(btn.dataset.pzRaw)}${epoch}`))
       if (!still()) return
       box.innerHTML = Z.rawHtml(r.status === 200 ? r.json : { error: r.json.error || 'This step can no longer be read.' })
     } catch {
@@ -298,6 +331,7 @@
     }
     at = { id: String(params.id ?? ''), kind: params.kind === 'flow' || params.kind === 'agent' ? params.kind : null, sub: params.sub == null ? '' : String(params.sub) }
     write(Z.waitHtml())
+    window.Shell?.setTitle('Project', 'projects') // neutral until a read names it: never the last page's name
     window.Shell?.setStatus('') // the list's own count is not this page's
     const load = at.kind === 'agent' ? loadSteps : at.kind === 'flow' ? loadFlow : loadProject
     load()

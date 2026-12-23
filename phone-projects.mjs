@@ -6,8 +6,10 @@
 //   phoneProjects(answer) -> { builtAt, totals, projects, noticed, more: { projects, noticed } }
 //   phoneProject(flowsAnswer, agentsAnswer) -> null | { project, agents, flows, done, more: { agents, flows } }
 //     the look inside ONE project (lens-zoom-routes.mjs flows and agents): its agents and its OPEN flows
-//   phoneSteps(answer) -> { project, session, unread, steps, cursor, cutOff, more }
-//     an agent's steps (lens-zoom-routes.mjs steps, built with lens-steps.mjs phoneStep)
+//   phoneSteps(answer) -> { project, session, unread, steps, cursor, cutOff, more, epoch, reset }
+//     an agent's steps (lens-zoom-routes.mjs steps, built with lens-steps.mjs phoneStep). `epoch` and `reset` are
+//     marks, not text: they tell the phone its step numbers are no longer the server's (lens-zoom-routes.mjs THE
+//     EPOCH), and each is held to its shape (a short plain string; true or false)
 //
 // ⚠️ WHAT NEVER GOES TO THE PHONE, taken out HERE on the server so it is never sent at all:
 // - a noticed folder's path and key (the phone cannot add a project, so it has no use for where a folder is);
@@ -30,6 +32,8 @@ const cut = (s, max) => {
   return t.length <= max ? t : `${t.slice(0, max - 1)}…`
 }
 const timeText = v => (typeof v === 'string' ? v : null)
+/** An epoch as lens-zoom-routes.mjs makes one (`<boot>.<scan>`): a short plain string, else nothing. */
+const EPOCH = /^[A-Za-z0-9._-]{1,64}$/
 
 function cardOf(c) {
   const done = isObj(c.done) ? c.done : {}
@@ -144,5 +148,7 @@ export function phoneSteps(answer) {
     cursor: count(a.cursor),
     cutOff: a.cutOff === true,
     more: a.more === true,
+    epoch: typeof a.epoch === 'string' && EPOCH.test(a.epoch) ? a.epoch : '',
+    reset: a.reset === true,
   }
 }

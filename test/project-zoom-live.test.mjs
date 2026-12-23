@@ -38,11 +38,14 @@ test('the page loads the zoom styles and both scripts, after the All projects sc
   assert.ok(at('<script src="project-zoom.js"></script>') < at('<script src="project-zoom-live.js"></script>'))
 })
 
-/** A window for the live half: a section that records its markup, a fetch that answers from a table, manual timers. */
+/**
+ * A window for the live half: a section that records its markup, a fetch that answers from a table, manual timers.
+ * An answer in the table may be a function, called at the moment it is asked for (to see the page as it is then).
+ */
 function world(table) {
   const asked = []
   const timers = []
-  const list = { lastElementChild: null, firstElementChild: null, querySelector: () => null, insertAdjacentHTML: () => {} }
+  const list = { innerHTML: '', lastElementChild: null, firstElementChild: null, querySelector: () => null, insertAdjacentHTML: () => {} }
   const section = {
     innerHTML: '', listeners: {},
     addEventListener(type, fn) { this.listeners[type] = fn },
@@ -61,14 +64,15 @@ function world(table) {
   }
   const fetch = async url => {
     asked.push(['get', url])
-    const hit = table[url] ?? table[url.split('?')[0]]
+    const got = table[url] ?? table[url.split('?')[0]]
+    const hit = typeof got === 'function' ? got() : got
     if (!hit) return { status: 500, json: async () => ({}) }
     return { status: hit.status ?? 200, json: async () => hit.json ?? {} }
   }
   const ctx = { window: w, fetch, console }
   for (const f of ['all-projects.js', 'project-zoom.js', 'project-zoom-live.js']) vm.runInNewContext(read(f), ctx)
   const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)) }
-  return { w, section, asked, timers, settle, gets: () => asked.filter(a => a[0] === 'get').map(a => a[1]) }
+  return { w, section, list, asked, timers, settle, gets: () => asked.filter(a => a[0] === 'get').map(a => a[1]), titles: () => asked.filter(a => a[0] === 'title').map(a => a[1]) }
 }
 const SIDE = { id: 'side', name: 'Side', watched: false, missing: false }
 
@@ -229,4 +233,135 @@ test('a card name is the way in, and keeps focus over a redraw like the other co
   const src = read('all-projects.js')
   assert.match(src, /\['apSwitch', 'apAdd', 'apOpen', 'apLook'\]/)
   assert.match(src, /apLook: '\[data-ap-look\]'/)
+})
+
+// ═══ the epoch: the step numbers on the page are the server's, or the page starts its list again ═══
+
+const stepsPage = (cursor, extra = {}) => ({ json: { project: SIDE, found: true, session: { sessionId: 'a', name: 'Agent a', ended: false }, unread: false, steps: [], earliest: null, more: false, first: null, cursor, cutOff: false, reset: false, epoch: 'b00t.1', ...extra } })
+
+/**
+ * An agent page that drew its newest page (cursor 41, epoch b00t.1), with one raw box unfolded and a line in its
+ * list; then the next round answers `next` to since=41. Records the page as it is at the moment the newest page is
+ * asked for AGAIN.
+ */
+async function staleRound(next) {
+  let firsts = 0
+  const box = { hidden: false, innerHTML: 'RAW LINE', dataset: {} }
+  const atReask = []
+  const t = world({
+    '/api/lens/side/steps?session=a': () => (++firsts === 1 ? stepsPage(41) : (atReask.push({ list: t.list.innerHTML, box: { hidden: box.hidden, innerHTML: box.innerHTML } }), stepsPage(60, { epoch: 'b00t.2' }))),
+    '/api/lens/side/steps?session=a&since=41': next,
+  })
+  t.w.ProjectZoom.open(t.section, { id: 'side', kind: 'agent', sub: 'a' })
+  await t.settle()
+  t.list.innerHTML = '<li>an old step</li>'
+  t.section.querySelectorAll = sel => (sel === '[data-pz-rawbox]' ? [box] : [])
+  t.timers[0].fn() // ONE round
+  await t.settle()
+  return { t, box, atReask }
+}
+
+for (const [why, next] of [
+  ['an epoch that changed, with a HIGHER cursor (the server started again and counted past the old one)', stepsPage(44, { epoch: 'n3w.1' })],
+  ['reset (more changed since the cursor than one page holds)', stepsPage(300, { reset: true })],
+  ['a cursor that went backwards', stepsPage(3)],
+]) {
+  test(`on ${why}: every line and raw box go at once, and the newest page is read again in the same round`, async () => {
+    const { t, box, atReask } = await staleRound(next)
+    assert.deepEqual(t.gets(), ['/api/lens/side/steps?session=a', '/api/lens/side/steps?session=a&since=41', '/api/lens/side/steps?session=a'])
+    assert.deepEqual(atReask, [{ list: '', box: { hidden: true, innerHTML: '' } }]) // gone BEFORE the newest page was asked for
+    assert.equal(box.innerHTML, '')
+    assert.match(t.section.innerHTML, /<ol class="pz-steps" data-pz-steps><\/ol>/) // the page drawn again from the newest page
+    t.timers[0].fn()
+    await t.settle()
+    assert.equal(t.gets().at(-1), '/api/lens/side/steps?session=a&since=60') // and goes on from ITS cursor
+  })
+}
+
+test('an unread answer (cursor 0, no epoch) changes nothing but the unread note: the steps stay, the cursor stays', async () => {
+  const { t, box, atReask } = await staleRound(stepsPage(0, { unread: true, epoch: null }))
+  assert.deepEqual(t.gets(), ['/api/lens/side/steps?session=a', '/api/lens/side/steps?session=a&since=41'])
+  assert.deepEqual(atReask, [])
+  assert.equal(t.list.innerHTML, '<li>an old step</li>')
+  assert.equal(box.innerHTML, 'RAW LINE')
+  assert.match(t.section.innerHTML, /The steps cannot be read right now\./)
+  t.timers[0].fn()
+  await t.settle()
+  assert.equal(t.gets().at(-1), '/api/lens/side/steps?session=a&since=41') // still asked from where it was
+})
+
+test('Show raw sends the epoch the steps were drawn under', async () => {
+  const t = world({ '/api/lens/side/steps?session=a': stepsPage(41, { epoch: 'b00t.7' }), '/api/lens/side/raw': { json: { call: { text: '{}', cut: false, size: 2 } } } })
+  t.w.ProjectZoom.open(t.section, { id: 'side', kind: 'agent', sub: 'a' })
+  await t.settle()
+  const box = { hidden: true, innerHTML: '', dataset: {} }
+  const btn = { dataset: { pzRaw: '7' }, textContent: 'Show raw', setAttribute() {}, closest: sel => (sel === '[data-pz-step]' ? { querySelector: () => box } : null) }
+  t.section.listeners.click({ target: { closest: sel => (sel === '[data-pz-raw]' ? btn : null) } })
+  await t.settle()
+  assert.equal(t.gets().at(-1), '/api/lens/side/raw?session=a&seq=7&epoch=b00t.7')
+})
+
+test('Load earlier that lands after the list started again adds nothing to the new list', async () => {
+  let land
+  const t = world({
+    '/api/lens/side/steps?session=a': stepsPage(41, { more: true, earliest: 30, steps: [{ seq: 30, upd: 30, kind: 'said', text: 'new numbering' }] }),
+    '/api/lens/side/steps?session=a&before=30': () => new Promise(r => { land = r }),
+    '/api/lens/side/steps?session=a&since=41': stepsPage(3),
+  })
+  const added = []
+  t.list.insertAdjacentHTML = (where, html) => added.push([where, html])
+  t.w.ProjectZoom.open(t.section, { id: 'side', kind: 'agent', sub: 'a' })
+  await t.settle()
+  t.section.listeners.click({ target: { closest: sel => (sel === '[data-pz-earlier]' ? {} : null) } })
+  await t.settle()
+  t.timers[0].fn() // the numbering changed meanwhile: the list starts again
+  await t.settle()
+  const before = added.length
+  land({ status: 200, json: async () => ({ steps: [{ seq: 12, upd: 12, kind: 'said', text: 'OLD NUMBERING' }], more: false }) })
+  await t.settle()
+  assert.equal(added.length, before)
+  assert.ok(!added.some(([, h]) => h.includes('OLD NUMBERING')))
+})
+
+// ═══ the header title (seen in a browser: it kept the last project's name over a page that was not it) ═══
+
+test('the title: neutral at once, the project once read, its name on Not found, All projects when the project is gone or the first read fails', async () => {
+  const flows = { project: SIDE, open: [], done: [], left: 0, invalid: 0 }
+  const ok = world({ '/api/all-projects': { json: { projects: [] } }, '/api/lens/side/agents': { json: { project: SIDE, agents: [] } }, '/api/lens/side/flows': { json: flows } })
+  ok.w.Shell.setTitle('Old project', 'projects')
+  ok.w.ProjectZoom.open(ok.section, { id: 'side', kind: null, sub: null })
+  assert.equal(ok.titles().at(-1), 'Project') // before any read: never the last page's name
+  await ok.settle()
+  assert.equal(ok.titles().at(-1), 'Side')
+  const item = world({ '/api/lens/side/flow': { status: 404, json: { what: 'item', project: SIDE } } })
+  item.w.ProjectZoom.open(item.section, { id: 'side', kind: 'flow', sub: 'nope' })
+  await item.settle()
+  assert.equal(item.titles().at(-1), 'Side')
+  const gone = world({ '/api/lens/side/steps?session=a': { status: 404, json: { what: 'project' } } })
+  gone.w.ProjectZoom.open(gone.section, { id: 'side', kind: 'agent', sub: 'a' })
+  await gone.settle()
+  assert.equal(gone.titles().at(-1), 'All projects')
+  assert.match(gone.section.innerHTML, /This project is no longer in the list\./)
+  for (const kind of [null, 'flow', 'agent']) {
+    const down = world({}) // every read is a 500
+    down.w.ProjectZoom.open(down.section, { id: 'side', kind, sub: 'x' })
+    await down.settle()
+    assert.equal(down.titles().at(-1), 'All projects', String(kind))
+    assert.match(down.section.innerHTML, /The dashboard is not answering\./, String(kind))
+  }
+})
+
+test('#/projects?zoom=x is the list, not a zoom page with an empty id: only a zoom address the shell made opens one', () => {
+  const t = world({ '/api/all-projects': { json: { builtAt: null } } })
+  const calls = []
+  t.w.ProjectZoom.open = (el, z) => calls.push(['open', z])
+  t.w.ProjectZoom.close = () => calls.push(['close'])
+  for (const zoom of ['x', '', 7, null, true]) {
+    calls.length = 0
+    t.w.AllProjects.open({ zoom })
+    assert.deepEqual(calls, [['close']], String(zoom))
+  }
+  t.w.AllProjects.open({ zoom: { id: 'side', kind: null, sub: null } })
+  assert.deepEqual(calls.at(-1), ['open', { id: 'side', kind: null, sub: null }])
+  t.w.AllProjects.close()
 })

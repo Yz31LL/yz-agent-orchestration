@@ -40,7 +40,7 @@ const STEPS = [
   { seq: 5, upd: 5, t: null, kind: 'message', from: 'Master <m>', text: 'Status?' },
   { seq: 6, upd: 6, t: at(14, 4), kind: 'action', label: 'Read: server.mjs', failed: false, running: true },
 ]
-const agentZoom = (extra = {}) => zoom({ agent: { session: 's1', name: 'Agent <1>', loading: false, steps: STEPS, cursor: 6, cutOff: false, more: false, unread: false, ended: false, error: '', ...extra } })
+const agentZoom = (extra = {}) => zoom({ agent: { session: 's1', name: 'Agent <1>', loading: false, steps: STEPS, cursor: 6, epoch: 'b00t.1', cutOff: false, more: false, unread: false, ended: false, error: '', ...extra } })
 
 // ═══ the pure markup ═══
 
@@ -48,7 +48,8 @@ test('one project: the way back, its name, its state from the card, its agents a
   const h = Z.view(zoom(), CARDS, NOW)
   assert.match(h, /<button type="button" class="link ph-zoom-back" data-ph-zoom-back>Back to all projects<\/button>/)
   assert.match(h, /<h2 class="ph-zoom-title" id="phZoomTitle" tabindex="-1">Flinki &lt;v2&gt;<\/h2>/)
-  assert.match(h, /class="ph-proj-state ph-proj-waiting">Waiting on you: 2</)
+  // the card said 2; the answer itself holds one agent waiting and no open question outside a solo flow: it says 1
+  assert.match(h, /class="ph-proj-state ph-proj-waiting">Waiting on you: 1</)
   assert.match(h, /<h3 class="ph-h">Agents<\/h3>/)
   assert.match(h, /Agent &lt;1&gt;<\/span><span class="ph-proj-tag">working</)
   assert.match(h, /<p class="ph-proj-state ph-proj-waiting">Waiting on you<\/p>/)
@@ -157,6 +158,7 @@ const ok = json => ({ status: 200, json })
 function harness(answers = []) {
   const asked = []
   const focused = []
+  const lists = []
   let draws = 0
   const el = name => ({ focus: () => focused.push(name) })
   const root = {
@@ -169,8 +171,8 @@ function harness(answers = []) {
     const next = answers.shift()
     return typeof next === 'function' ? next() : next
   }
-  const live = Z.make({ root, st, call, draw: () => { draws++ }, offline: 'Cannot reach your PC.' })
-  return { asked, focused, st, live, answers, draws: () => draws }
+  const live = Z.make({ root, st, call, draw: () => { draws++ }, offline: 'Cannot reach your PC.', reloadList: () => lists.push(st.zoom) })
+  return { asked, focused, st, live, answers, draws: () => draws, lists }
 }
 const page = (cursor, steps, extra = {}) => ok({ project: PROJECT.project, session: { sessionId: 's1', name: 'Agent 1', ended: false }, unread: false, steps, cursor, cutOff: false, more: false, ...extra })
 
@@ -218,7 +220,7 @@ test('See the steps reads the newest page, then only what changed since, and mer
   const h = harness([ok(PROJECT), page(5, [{ seq: 4, upd: 4, kind: 'said', text: 'a' }, { seq: 5, upd: 5, kind: 'action', label: 'Ran: x', running: true }], { more: true }), page(7, [{ seq: 5, upd: 7, kind: 'action', label: 'Ran: x', running: false }, { seq: 6, upd: 6, kind: 'said', text: 'b' }], { more: true, session: { sessionId: 's1', name: 'Agent 1', ended: true } })])
   await h.live.open('flinki-v2')
   const first = h.live.openAgent('s1')
-  assert.deepEqual(plain(h.st.zoom.agent), { session: 's1', name: 'Agent <1>', loading: true, steps: [], cursor: 0, cutOff: false, more: false, unread: false, ended: false, error: '' })
+  assert.deepEqual(plain(h.st.zoom.agent), { session: 's1', name: 'Agent <1>', loading: true, steps: [], cursor: 0, epoch: '', cutOff: false, more: false, unread: false, ended: false, error: '' })
   await first
   assert.equal(h.asked[1], 'GET /phone/api/steps?project=flinki-v2&session=s1')
   assert.equal(h.st.zoom.agent.cursor, 5)
@@ -286,7 +288,8 @@ test('the page loads the script between the Projects tab and the app, and the se
 test('the app makes one look inside, draws it in the Projects tab, refreshes it at the summary pace and closes it on a tab change', () => {
   const app = read('phone-app.js')
   assert.match(app, /'PhoneProjects', 'PhoneZoom'/)
-  assert.match(app, /const zoom = window\.PhoneZoom\.make\(\{ root, st, call, draw, offline: OFFLINE \}\)/)
+  // Back to the list reads the list again through the page's own load (no timer here)
+  assert.match(app, /const zoom = window\.PhoneZoom\.make\(\{ root, st, call, draw, offline: OFFLINE, reloadList: \(\) => loadProjects\(\) \}\)/)
   assert.match(app, /st\.tab === 'projects' \? \(st\.zoom \? window\.PhoneZoom\.view\(st\.zoom, st\.projects, Date\.now\(\)\) : window\.PhoneProjects\.view\(st\.projects, Date\.now\(\)\)\)/)
   assert.match(app, /if \(zoom\.isOpen\(\)\) return zoom\.load\(\)/)
   assert.match(app, /if \(zoom\.onClick\(t\)\) return/)
@@ -306,4 +309,78 @@ test('the styles are there, and an agent words keep their line breaks', () => {
 test('the id rule of the Look inside button is the project id rule', () => {
   const rule = /export const PROJECT_ID = (\/.+\/)/.exec(fs.readFileSync(path.join(ROOT, 'project-store.mjs'), 'utf8'))[1]
   assert.ok(read('phone-projects.js').includes(`const PROJECT_ID = ${rule}`), 'MUST CHANGE IN LOCKSTEP with project-store.mjs')
+})
+
+// ═══ the epoch: the step numbers on the phone are the server's, or its list starts again ═══
+
+test('an epoch that changed, even with a HIGHER cursor, drops the list and reads the newest page again, once', async () => {
+  const h = harness([ok(PROJECT), page(9, [{ seq: 8, upd: 8, kind: 'said', text: 'old' }], { epoch: 'b00t.1' }), page(14, [{ seq: 12, upd: 12, kind: 'said', text: 'partial' }], { epoch: 'n3w.1' }), page(14, [{ seq: 13, upd: 13, kind: 'said', text: 'new' }, { seq: 14, upd: 14, kind: 'said', text: 'newer' }], { epoch: 'n3w.1', more: true })])
+  await h.live.open('flinki-v2')
+  await h.live.openAgent('s1')
+  await h.live.load()
+  assert.deepEqual(h.asked.slice(2), ['GET /phone/api/steps?project=flinki-v2&session=s1&since=9', 'GET /phone/api/steps?project=flinki-v2&session=s1'])
+  assert.deepEqual(plain(h.st.zoom.agent.steps.map(s => s.text)), ['new', 'newer']) // nothing of the old numbering, nor of the fragment
+  assert.deepEqual([h.st.zoom.agent.cursor, h.st.zoom.agent.epoch, h.st.zoom.agent.more], [14, 'n3w.1', true])
+})
+
+test('reset: the answer holds the newest page, so the list starts again FROM it, with no second read', async () => {
+  const fresh = Array.from({ length: 3 }, (_, i) => ({ seq: 300 + i, upd: 300 + i, kind: 'said', text: `n${i}` }))
+  const h = harness([ok(PROJECT), page(9, [{ seq: 8, upd: 8, kind: 'said', text: 'old' }], { epoch: 'b00t.1' }), page(302, fresh, { epoch: 'b00t.1', reset: true, more: true })])
+  await h.live.open('flinki-v2')
+  await h.live.openAgent('s1')
+  await h.live.load()
+  assert.equal(h.asked.length, 3)
+  assert.deepEqual(plain(h.st.zoom.agent.steps.map(s => s.seq)), [300, 301, 302]) // step 8 is gone: the steps between it and 300 were never sent
+  assert.deepEqual([h.st.zoom.agent.cursor, h.st.zoom.agent.more], [302, true])
+})
+
+test('an unread answer (cursor 0, no epoch) keeps the steps and the cursor, and says the steps cannot be read', async () => {
+  const h = harness([ok(PROJECT), page(9, [{ seq: 8, upd: 8, kind: 'said', text: 'kept' }], { epoch: 'b00t.1' }), page(0, [], { unread: true, epoch: '' }), page(9, [], { epoch: 'b00t.1' })])
+  await h.live.open('flinki-v2')
+  await h.live.openAgent('s1')
+  await h.live.load()
+  assert.equal(h.asked.length, 3) // no second read: unread is not a new numbering
+  assert.deepEqual(plain(h.st.zoom.agent.steps.map(s => s.text)), ['kept'])
+  assert.deepEqual([h.st.zoom.agent.cursor, h.st.zoom.agent.epoch, h.st.zoom.agent.unread], [9, 'b00t.1', true])
+  const shown = Z.view(h.st.zoom, CARDS, NOW)
+  assert.match(shown, /The steps cannot be read right now\./)
+  assert.match(shown, /kept/)
+  await h.live.load()
+  assert.equal(h.asked.at(-1), 'GET /phone/api/steps?project=flinki-v2&session=s1&since=9') // asked on from where it was
+  assert.equal(h.st.zoom.agent.unread, false)
+  assert.deepEqual(plain(h.st.zoom.agent.steps.map(s => s.text)), ['kept'])
+})
+
+// ═══ the one-project state line, and the list on the way back ═══
+
+test('the state line is worked out from the answer once it is there, never from the card held when Look inside was pressed', () => {
+  const data = extra => ({ ...PROJECT, ...extra })
+  const line = (d, cards = CARDS) => (/<p class="ph-proj-state ph-proj-([a-z]+)">([^<]*)<\/p>/.exec(Z.view(zoom({ data: d }), cards, NOW)) || []).slice(1)
+  const idle = { sessionId: 's1', name: 'A', status: 'idle', waiting: false, latest: null }
+  const busy = { ...idle, status: 'busy' }
+  const quiet = [{ id: 'q', title: 'Q', status: 'open', agent: '', solo: false, asks: 0, steps: { done: 0, total: 1 } }]
+  // the card says 2 waiting; nobody waits now, and the line follows the answer
+  assert.deepEqual(line(data({ agents: [busy], flows: quiet })), ['working', 'Working'])
+  assert.deepEqual(line(data({ agents: [idle], flows: quiet })), ['idle', 'Idle'])
+  assert.deepEqual(line(data({ agents: [], flows: quiet, more: { agents: 0, flows: 0 } })), ['offline', 'Offline'])
+  assert.deepEqual(line(data({ agents: [idle], flows: [{ ...quiet[0], status: 'blocked' }] })), ['stuck', 'Stuck'])
+  // waiting: every agent that waits, and every open question of a flow that is not solo (as the card counts them)
+  assert.deepEqual(line(data({ agents: [{ ...idle, waiting: true }, { ...busy, waiting: true }], flows: [{ ...quiet[0], asks: 2 }, { ...quiet[0], solo: true, asks: 5 }] })), ['waiting', 'Waiting on you: 4'])
+  // the one thing the answer cannot tell (how long since the last move): an idle answer keeps the card's Stuck
+  assert.deepEqual(line(data({ agents: [idle], flows: quiet }), { projects: [{ id: 'flinki-v2', state: 'stuck' }] }), ['stuck', 'Stuck'])
+  // agents past the 20 the phone is sent are online too
+  assert.deepEqual(line(data({ agents: [], flows: quiet, more: { agents: 3, flows: 0 } })), ['idle', 'Idle'])
+  // before the answer: the card's line, as before
+  assert.match(Z.view(zoom({ data: null, loading: true }), CARDS, NOW), /ph-proj-waiting">Waiting on you: 2</)
+})
+
+test('Back to all projects reads the list again at once, through the page own load', async () => {
+  const h = harness([ok(PROJECT), page(1, []), ok(PROJECT)])
+  await h.live.open('flinki-v2')
+  await h.live.openAgent('s1')
+  await h.live.back() // to the project: that is read again, the list is not
+  assert.equal(h.lists.length, 0)
+  await h.live.back() // to the list
+  assert.deepEqual(h.lists, [null]) // asked after the look inside was closed, so the page's own load reads the list
+  assert.equal(h.st.zoom, null)
 })

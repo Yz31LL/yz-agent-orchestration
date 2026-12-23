@@ -241,7 +241,8 @@
    */
   function open(arg) {
     const el = root()
-    if (arg && arg.zoom) {
+    // ⚠️ an object, as shell.js resolve builds it: `#/projects?zoom=x` hands a STRING in the query, which is the list
+    if (arg && typeof arg.zoom === 'object' && arg.zoom !== null) {
       stopList()
       return window.ProjectZoom?.open?.(el, arg.zoom)
     }

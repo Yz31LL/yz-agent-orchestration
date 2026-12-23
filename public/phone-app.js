@@ -236,7 +236,7 @@
   const say = (key, text) => { st.ui.status[key] = text; draw() }
   const chat = window.PhoneChatLive.make({ root, st, call, draw, say, offline: OFFLINE })
   const pr = window.PhonePrLive.make({ root, st, call, draw, offline: OFFLINE, openFlow: id => openSheet(id), hashOfTab: () => S.hashOf(st.tab) })
-  const zoom = window.PhoneZoom.make({ root, st, call, draw, offline: OFFLINE })
+  const zoom = window.PhoneZoom.make({ root, st, call, draw, offline: OFFLINE, reloadList: () => loadProjects() })
 
   // ═══ actions ═══
 
