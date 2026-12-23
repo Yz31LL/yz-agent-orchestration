@@ -67,7 +67,7 @@ It does not go through the modules that are fixed at import. It builds its own p
 
 | Reader | Source | Notes |
 | --- | --- | --- |
-| `flows()` | `<dataDir>/flows/*.json` | Each file parsed, checked with the pure `validateFlow` and given `derived` with the pure `derive` (both from `flows.mjs`). A file that does not parse or validate is counted in `invalid` and skipped, as `listFlows` does. Archived and solo flows are returned with their marks; the caller filters |
+| `flows()` | `<dataDir>/flows/*.json` | Each file parsed and checked with the pure `validateFlow` (`flows.mjs`). The lens does NOT call `derive`: it looks words up in the watched project's glossary, so it is not neutral between projects; the summary counts a flow's open questions itself. A file that does not parse or validate is counted in `invalid` and skipped, as `listFlows` does. Archived and solo flows are returned with their marks; the caller filters |
 | `flow(id)` | one flow file | The id is held to the flow slug rule before a path is built |
 | `sessions()` | the live sessions the detection tick already read (`claude-registry.mjs readSessions`) | Only those whose folder is this project, by the SAME rule `group` uses (the repo holds the cwd; `sessionCwdMatch` only for a project with no repo). Each `{ sessionId, name, status: busy or idle, cwd, startedAt }` |
 | `waits()` | `data/waiting/` (`waiting.mjs readWaits` and `standingWaits`, shared by every project) | Only waits whose `cwd` is under this project's folder |
@@ -117,7 +117,8 @@ now })` returns the card's facts. No file access, so every case is a unit test.
 One of five, decided in this order:
 
 1. **Waiting on you**: at least one standing wait (a session stopped for permission or a reply), or an open
-   question on a flow that is neither archived nor finished (`derived.waiting`). The count is both added together.
+   question on a flow that is neither archived nor finished (counted by the summary's own `openAsks`). The count is
+   both added together.
 2. **Offline**: no live session.
 3. **Working**: at least one session is `busy`.
 4. **Stuck**: a flow is `blocked`, or there are open flows and `lastMove` is more than 30 minutes ago
@@ -132,9 +133,12 @@ opens.
 - **Right now**: sessions online, sessions busy, and the latest step in one line with its age (`stateOf(scan,
   working).lastTool` of the live session whose transcript changed last: the agent's name, what it ran, how long
   ago). No latest step when the project has no live session.
-- **What got done**: flows finished today and in the last 7 days, counted at the time `completed.mjs finishedAt`
-  gives (the time the scorecard uses, so the two agree); pull requests opened in the last 7 days (`output.pr`);
-  flows still open. Solo walkthroughs are counted apart (`solo`), never in the flow figures.
+- **What got done**: flows finished today and in the last 7 days, counted at `doneTime(flow)`: the newest pass the
+  flow records (QA, Security or Senior), else its last update. The scorecard's `completed.mjs finishedAt` needs the
+  project's pipeline graph, which is built only for the watched project, so the two can differ by a flow for a
+  project that is not watched. Pull requests opened in the last 7 days (`output.pr`); flows still open. Solo walkthroughs are counted apart (`solo`), never in the flow figures.
+- **The last 7 days** means 7 local calendar days, today and the 6 before, for done and for cost alike (token
+  totals are kept per local day).
 - **What it costs**: today and the last 7 days. Each is the dashboard's own turns (`spend.jsonl`) plus the agents'
   tokens priced as above. Shown as one sum with the two parts in its hover text, and labelled an estimate.
   "Today" is the local calendar day, as in `spend.mjs`.
@@ -153,16 +157,18 @@ first, then by name. (The state is DECIDED in the order of the list above; the c
 `GET /api/all-projects` (`lens-routes.mjs`), read only:
 
 ```
-{ builtAt, totals: { waiting, working, costToday },
+{ builtAt, totals: { waiting, working, costToday, counting },
   projects: [ { id, name, watched, state, waiting, online, busy, latest: { agent, text, at } | null,
-                done: { today, week, prs, open, solo }, cost: { today, week, counting } | null,
-                problems: [ ... ] } ],
-  noticed:  [ { key, name, folder, ide, online, busy, waiting } ] }
+                done: { today, week, prs, open, solo }, cost: { today, week, counting, parts },
+                problems: [ ... ], broken, asOf } ],
+  noticed:  [ { key, name, folder, ide, online, busy, waiting, lastSeen } ] }
 ```
 
 - Built on the existing 10 second detection tick and kept in memory; a request returns the kept answer.
 - If a tick fails for one project, that project keeps its last good card with `asOf` set to when it was read.
-- `noticed` is the detection's orchestrations with no project, with a count of standing waits under the folder.
+- `broken` is true for a project whose data folder is missing, or that could not be read and has no earlier card.
+- `noticed` is the detection's orchestrations with no project (`detectRoute.list()`: the live ones, then the
+  remembered ones that are offline, which carry `lastSeen`), with a count of standing waits under the folder.
   The account and its usage are NOT included here (the Agents page already shows them, to this machine only).
 - GET and HEAD only; anything else is 405.
 
