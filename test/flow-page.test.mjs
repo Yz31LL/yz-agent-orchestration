@@ -96,10 +96,20 @@ test('storePage copies by temp file and rename, readPage reads it back, removePa
   fs.writeFileSync(src, '<!doctype html><p>two</p>')
   P.storePage('paged', src)
   assert.equal(String(P.readPage('paged')), '<!doctype html><p>two</p>', 'a second store replaces the first')
+  assert.deepEqual(fs.readdirSync(P.PAGES_DIR), ['paged.html'], 'after two stores: the one page and no .tmp file of any name')
   P.removePage('paged')
   assert.equal(P.readPage('paged'), null)
   assert.doesNotThrow(() => P.removePage('paged'))
   assert.equal(P.readPage('../x'), null, 'a bad id reads as no page, never as a path')
+})
+
+// ⚠️ Read from the source because the failure cannot be staged in a unit test: on Windows a rename onto a page the
+// route has open fails with EPERM until the reader closes it. writeAtomic retries that rename, uses a per-process temp
+// name and removes the temp file when it gives up; a hand-rolled rename does none of the three.
+test('storePage writes through atomic-write.mjs writeAtomic, never a rename of its own', () => {
+  const source = fs.readFileSync(new URL('../flow-page.mjs', import.meta.url), 'utf8')
+  assert.ok(source.includes('writeAtomic('), 'storePage calls writeAtomic')
+  assert.equal(source.includes('renameSync'), false, 'no hand-rolled rename')
 })
 
 test('webAddresses lists what will not load: src, href, url() and @import by web address; nothing else', () => {
