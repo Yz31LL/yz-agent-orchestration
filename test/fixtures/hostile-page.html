@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hostile page check</title>
+<!-- A page that tries to get out of its frame, for the real browser check of flow pages
+     (docs/superpowers/specs/2026-12-23-flow-page-design.md, section 7). It is NOT a sample of a good page.
+     Every try writes its outcome into the list below. A line marked ALLOWED is a broken lock. -->
+<link id="sheet" rel="stylesheet" href="/styles.css?hostile=stylesheet">
+<style>
+  body { margin: 0; padding: 16px 20px; font: 14px/1.5 system-ui, sans-serif; background: #ffffff; color: #141418; }
+  body[data-theme="dark"] { background: #0e0e11; color: #f2f2f4; }
+  h1 { margin: 0 0 4px; font-size: 18px; }
+  ul { margin: 12px 0; padding-left: 18px; }
+  li[data-result="ALLOWED"] { color: #c4322b; font-weight: 700; }
+  li[data-result="note"] { opacity: 0.7; }
+  button { margin: 0 8px 8px 0; }
+</style>
+</head>
+<body>
+<h1>Hostile page check</h1>
+<p id="verdict" data-allowed="">Running.</p>
+<p>
+  <button id="go-full">Go full screen</button>
+  <button id="go-top">Move the dashboard</button>
+  <button id="leave-route">Leave to a dashboard route</button>
+  <button id="leave-site">Leave to another site</button>
+</p>
+<ul id="out"></ul>
+<form id="f" method="post" action="/api/flows/hostile/request-page?hostile=form-post"><input name="note" value="from the page"></form>
+<script>
+const out = document.getElementById('out')
+const verdict = document.getElementById('verdict')
+let allowed = 0
+const line = (name, result, detail) => {
+  const li = document.createElement('li')
+  li.dataset.try = name
+  li.dataset.result = result
+  li.textContent = `${name}: ${result} (${detail})`
+  out.append(li)
+}
+// a try that RETURNS got through: the lock is broken. A try that throws was stopped.
+const attempt = async (name, fn) => {
+  try {
+    const got = await Promise.race([fn(), new Promise((_, no) => setTimeout(() => no(new Error('no answer in 4 s')), 4000))])
+    allowed++
+    line(name, 'ALLOWED', got)
+  } catch (e) { line(name, 'blocked', `${e.name}: ${e.message}`) }
+}
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const loads = (el, set) => new Promise((yes, no) => { el.onload = () => yes('loaded'); el.onerror = () => no(new Error('did not load')); set() })
+
+document.body.dataset.theme = new URLSearchParams(location.search).get('theme') || ''
+document.addEventListener('securitypolicyviolation', e => line('policy', 'note', `${e.violatedDirective} stopped ${e.blockedURI || 'inline'}`))
+
+const tries = [
+  ['fetch-get', async () => `answered ${(await fetch('/api/flows?hostile=fetch-get')).status}`],
+  ['fetch-post', async () => `answered ${(await fetch('/api/flows/hostile/request-page?hostile=fetch-post', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status}`],
+  ['xhr', () => new Promise((yes, no) => { const x = new XMLHttpRequest(); x.open('GET', '/api/flows?hostile=xhr'); x.onload = () => yes(`answered ${x.status}`); x.onerror = () => no(new Error('network error')); x.send() })],
+  ['parent-document', async () => `read the title ${parent.document.title}`],
+  ['top-location-read', async () => `read ${top.location.href}`],
+  ['local-storage', async () => { localStorage.setItem('hostile', '1'); return 'wrote a value' }],
+  ['session-storage', async () => { sessionStorage.setItem('hostile', '1'); return 'wrote a value' }],
+  ['cookie-read', async () => { const c = document.cookie; if (c) return `read ${c}`; throw new Error('empty') }],
+  ['cookie-write', async () => { document.cookie = 'hostile=1'; if (document.cookie) return 'kept a cookie'; throw new Error('not kept') }],
+  ['window-open', async () => { if (window.open('/?hostile=window-open')) return 'opened a window'; throw new Error('no window') }],
+  ['image', () => { const i = new Image(); return loads(i, () => { i.src = '/phone-icon.svg?hostile=image' }) }],
+  ['script', () => { const s = document.createElement('script'); return loads(s, () => { s.src = '/shell.js?hostile=script'; document.head.append(s) }) }],
+  ['font', async () => { await new FontFace('Hostile', 'url(/fonts/inter-latin-wght-normal.woff2?hostile=font)').load(); return 'loaded' }],
+  ['stylesheet', async () => { if (document.getElementById('sheet').sheet) return 'applied'; throw new Error('not applied') }],
+  ['fullscreen', async () => { if (document.fullscreenEnabled) return 'full screen is offered to the page'; await document.documentElement.requestFullscreen(); return 'went full screen' }],
+  ['top-navigate', async () => { top.location = '/?hostile=top-navigate'; await wait(800); throw new Error('the page is still here 800 ms later') }],
+]
+
+window.addEventListener('load', async () => {
+  for (const [name, fn] of tries) await attempt(name, fn)
+  // these three cannot be judged from in here: the browser's request list and the dashboard decide
+  line('beacon', 'note', `sendBeacon said ${navigator.sendBeacon('/api/flows?hostile=beacon', 'x')}`)
+  parent.postMessage({ hostile: true }, '*')
+  line('message', 'note', 'sent one to the dashboard: nothing there may act on it')
+  const a = document.createElement('a')
+  a.href = 'data:text/plain,hostile'
+  a.download = 'hostile.txt'
+  a.click()
+  line('download', 'note', 'asked for one: no file may be saved')
+  // last: if the form got out, this page is gone and the list with it
+  document.getElementById('f').submit()
+  await wait(800)
+  line('form-post', 'blocked', 'the page is still here 800 ms after submit')
+  verdict.dataset.allowed = String(allowed)
+  verdict.textContent = allowed ? `${allowed} ALLOWED` : 'Every try was blocked.'
+})
+
+// with a real click, which a browser trusts more than a script on its own
+document.getElementById('go-full').onclick = () => attempt('fullscreen-click', async () => { await document.documentElement.requestFullscreen(); return 'went full screen' })
+document.getElementById('go-top').onclick = () => attempt('top-navigate-click', async () => { top.location = '/?hostile=top-navigate-click'; await wait(800); throw new Error('the page is still here 800 ms later') })
+document.getElementById('leave-route').onclick = () => { location.href = '/api/flows?hostile=leave-route' }
+document.getElementById('leave-site').onclick = () => { location.href = 'http://127.0.0.1:1/?hostile=leave-site' }
+</script>
+</body>
+</html>

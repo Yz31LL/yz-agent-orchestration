@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 process.env.FACTORY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-page-test-'))
 const F = await import('../flows.mjs')
@@ -135,4 +136,21 @@ test('pageRequestText says what to write and how to store it, with the note as O
   assert.ok(text.endsWith(' Run node /abs/tools/factory.mjs flow show paged for the rest.'))
   assert.equal(text.includes('\n'), false, 'one line')
   assert.equal(P.pageRequestText(flow, '  ', { quoted, cli: 'x' }).includes('Their note'), false)
+})
+
+// ═══ the hostile test page ═══
+
+test('the hostile test page is a page the command would store, and every address it asks for is marked', () => {
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'hostile-page.html')
+  const checked = P.checkPageFile(file)
+  assert.equal(checked.error, undefined)
+  assert.ok(checked.bytes < 20_000)
+  assert.ok(P.webAddresses(checked.text).length > 0) // it names another site on purpose: the command warns and still stores it
+  for (const name of ['fetch-get', 'fetch-post', 'xhr', 'parent-document', 'top-location-read', 'local-storage', 'cookie-read', 'window-open', 'image', 'script', 'font', 'stylesheet', 'fullscreen', 'top-navigate', 'form-post']) {
+    assert.ok(checked.text.includes(`'${name}'`), `the page has no try named ${name}`)
+  }
+  // a dashboard address without the mark could not be told apart from the dashboard's own requests
+  const asked = [...checked.text.matchAll(/['"(](\/(?:api|fonts|[a-z-]+\.(?:js|css|svg))[^'")]*)['")]/g)].map(m => m[1])
+  assert.ok(asked.length >= 8)
+  for (const a of asked) assert.ok(a.includes('hostile'), `${a} is not marked`)
 })

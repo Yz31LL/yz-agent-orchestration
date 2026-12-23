@@ -104,6 +104,8 @@ headless Claude Code turns, billed to your Claude account like any other session
   costs about $7 for its first message.
 - **The answer relay**: each answer pushed to an agent, and each **Request test steps**, is a short turn,
   roughly $0.30 (several for one agent within 30 seconds go as one).
+- **Request a page**: one relay turn in which the flow's agent writes a whole page, so it costs more than a short
+  turn, by how much depends on the page.
 - **Explain**: a selection the glossary does not know is one small turn, about a cent.
 - **Learning words**: a flow's marked words the glossary does not know yet, up to 12 in one small turn,
   a fraction of a cent; at most 200 words a day.
@@ -173,6 +175,13 @@ rail adds up what these turns cost.
   the chat transcript, spend, the Prompt generator context and its run log of your last 50 ideas and their prompts, and
   the stand-up archive in `data/standup/`) stay on your machine and are git-ignored. A stand-up holds your commit
   subjects and ticket titles as the model wrote them up; it goes only to your own clean run. Clear the run log with `DELETE /api/script/log` or from the page.
+- **A flow's page** is HTML an agent wrote, with its own script, so the dashboard treats it as hostile. Three locks:
+  the page is served with headers that give it an origin of its own and no network (no cookies, no storage, no
+  request, no form, no window, no download; pictures and fonts only when embedded in the file); the frame it is
+  shown in allows scripts and nothing else, and the dashboard neither sends it messages nor listens for any; and
+  the dashboard only ever shows a frame of its own, while the server answers no other route of its data to a
+  frame. What this does not promise: the page can still say anything in its own space, so read it as you would
+  read the agent, and it can use your processor while its tab is open. Leave the tab and it is gone.
 
 ## Configuration
 
@@ -583,6 +592,25 @@ file per flow in `data/flows/`, written with the `flow` commands below. Top to b
   by hand on a node after an ask goes to the agent the same way, in the same batch, and so does a
   **Request test steps** from the Output view (one line per flow, with your note). Each delivery
   costs roughly $0.30 and ten seconds.
+
+#### A page for a flow
+
+Ask the agent of an orchestrated flow for **one page** about its work, in whatever shape fits: a diagram you can
+click through, a slide deck for standup, a board, a small demo. Open the flow, go to its **Page** tab and click
+**Request a page**, with an optional note (500 characters at most) such as `slides for standup`. The request goes to
+the flow's agent through the relay; the tab says asked, delivered or not delivered. The agent never writes a page
+by itself, and a solo walkthrough has no Page tab.
+
+- The agent writes ONE self-contained HTML file (1 MB at most; styles, script and pictures inside it; no web
+  addresses) and stores it with `flow page` (below). A new page replaces the old one.
+- The page runs in a locked frame: it cannot read the dashboard or reach the network (see Security).
+- **Present** shows the page full screen; Esc leaves. **Ask for a new one** sends the request again with your note.
+- The page is told the dashboard's theme, light or dark, and loads again when you switch.
+- Page is never the tab a flow opens on. The file lives in `data/pages/`; deleting a flow keeps it, and
+  **Delete for good** removes it.
+- A page shows when the dashboard is open in a browser tab of its own. Inside an editor's preview pane the
+  dashboard still loads, but the Page tab shows no page: the page's own lock only lets the dashboard's window
+  frame it.
 
 #### Solo walkthroughs
 
@@ -1080,6 +1108,7 @@ flow list [--open] [--waiting] [--agent X] [--ticket ABC-1]
 flow rules                        # your specification and rules, set by the user on the Agents page; "No rules set for <label>." when none
 flow result <flow> --shot <path> [--caption "..."] [--before]
 flow diagram <flow> "[actor] User -> Page: clicks; Page -> [store] Storage" [--before] [--clear]
+flow page <flow> --file <path.html> --title "<short title>" | --clear   # only when the user asked: ONE self-contained page, 1 MB at most
 flow change <flow> --before "<how it was>" --after "<how it is now>" | --clear
 flow summary <flow> "<markdown>" [--commit <sha>]... [--diff <worktree>]...
 flow test-step <flow> "<do this>" --expect "<you should see>" [--shot <path>] [--id t3] [--replace]
