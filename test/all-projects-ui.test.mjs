@@ -204,6 +204,65 @@ test('the watched card keeps the focus on Open across a refresh: the link has a 
   assert.doesNotMatch(refocus, /\[data-ap-[a-z]+=/, 'found through dataset, never a selector built from the value')
 })
 
+test('the header status line is sent again only when it changes, and once more each time the page opens', async () => {
+  // #pageStatusText is aria-live="polite" and Shell.setStatus always rewrites it, so a line sent every poll would be
+  // read out every 10 seconds. The live half runs here against a page that is only what paint() touches.
+  const sent = []
+  let answer = null
+  let poll = null
+  const el = { innerHTML: '', addEventListener() {}, contains: () => false, querySelector: () => null, querySelectorAll: () => [] }
+  const lw = {
+    document: { getElementById: id => (id === 'projectsView' ? el : null), activeElement: null },
+    Shell: { ago: () => 'now', setTitle() {}, setStatus: html => sent.push(html) },
+    setInterval: fn => { poll = fn; return 1 },
+    clearInterval() {},
+  }
+  vm.runInNewContext(read('all-projects.js'), { window: lw, fetch: async () => ({ ok: true, json: async () => answer }) })
+  const settle = () => new Promise(r => setImmediate(r))
+  const world = waiting => ({ builtAt: new Date(NOW).toISOString(), totals: { waiting, working: 0, costToday: 0, counting: false }, projects: [card()], noticed: [] })
+  const line = n => `<b>${n}</b> waiting on you`
+  const said = html => sent.filter(s => s === html).length
+  answer = world(1)
+  lw.AllProjects.open()
+  await settle()
+  assert.equal(said(line(1)), 1)
+  await poll()
+  await poll()
+  assert.equal(said(line(1)), 1, 'the same waiting count is not sent again')
+  answer = world(2)
+  await poll()
+  assert.equal(said(line(2)), 1, 'a new waiting count is sent')
+  await poll()
+  assert.equal(said(line(2)), 1)
+  // the shell blanks the line on every view change before the page opens, so a return must send it again
+  lw.AllProjects.close()
+  lw.AllProjects.open()
+  await settle()
+  assert.equal(said(line(2)), 2, 'sent again after close and open, with the same data')
+})
+
+test('every attribute drawn from data is escaped, so no quote from a project can close it', () => {
+  const nasty = `x"><b a='1'>&y`
+  const safe = 'x&quot;&gt;&lt;b a=&#39;1&#39;&gt;&amp;y'
+  const pieces = [
+    A.cardHtml(card({ id: nasty }), NOW), // data-ap-card, data-ap-open
+    A.cardHtml(card({ id: nasty, watched: false }), NOW), // data-ap-switch
+    A.noticedHtml(noticed({ key: nasty, folder: nasty, name: nasty, ide: nasty })), // data-ap-noticed, data-ap-add
+  ]
+  const h = pieces.join('')
+  for (const attr of ['data-ap-card', 'data-ap-open', 'data-ap-switch', 'data-ap-noticed', 'data-ap-add']) {
+    assert.ok(h.includes(`${attr}="${safe}"`), attr)
+  }
+  assert.ok(!h.includes(nasty), 'the raw value is never drawn')
+  // every attribute closes where it should: each one is name="no quote inside"
+  for (const p of pieces) {
+    const tags = p.match(/<[^>]+>/g)
+    for (const tag of tags) assert.match(tag, /^<\/?[a-z0-9]+(\s+[a-z-]+(="[^"<>]*")?)*\s*\/?>$/, tag)
+  }
+  // the cost split is a title made from figures only; it stays plain text with no quote
+  assert.match(pieces[0], /<dd title="[^"<>]*">/)
+})
+
 test('the live half only reads: one GET address, and no write of any kind', () => {
   const src = read('all-projects.js')
   assert.deepEqual([...src.matchAll(/fetch\(([^)]*)\)/g)].map(m => m[1]), ["'/api/all-projects', { cache: 'no-store' }"])

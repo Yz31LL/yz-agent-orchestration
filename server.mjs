@@ -65,7 +65,7 @@ import { readSessions, readIdeLocks } from './claude-registry.mjs'
 import { group } from './orchestration-detect.mjs'
 import { DETECT_FILE } from './detect-store.mjs'
 // every project at once (lens-routes.mjs): a read-only card per project, built on its own 10 second tick
-import { collect, makeAllProjectsRoute } from './lens-routes.mjs'
+import { collect, makeAllProjectsRoute, scanWith } from './lens-routes.mjs'
 import { makeLensCost } from './lens-cost.mjs'
 import { CONFIG_JSON, CURRENT_PROJECT, effectiveStore, projectRaw, readProjects } from './project-store.mjs'
 import { makeInsightServer } from './insight-wiring.mjs'
@@ -949,16 +949,26 @@ function detectProjects() {
 // grouped by project folder, with the account and usage that runs each. The account file is re-read only when it changes.
 /** Every live session as the detection scan last read them (claude-registry.mjs): the All projects round reads this, never the registry a second time. */
 let lastSessions = []
+/**
+ * The first detection scan has settled, well or not. Until then lastSessions is only the empty start value, and a
+ * round would draw every card Offline: the round waits for this instead. A scan that failed sets it too, so a scan
+ * that keeps failing never holds the All projects page on its waiting line for ever.
+ */
+let sessionsRead = false
 const accountOf = makeAccountCache()
 const detectRoute = makeDetectRoute({
   file: DETECT_FILE,
   port: PORT,
   scan: async () => {
-    const [sessions, locks] = await Promise.all([readSessions({ claudeDirs: CLAUDE_DIRS }), readIdeLocks({ claudeDirs: CLAUDE_DIRS })])
-    lastSessions = sessions
-    const dirs = [...new Set(sessions.map(s => s.claudeDir))]
-    const accounts = new Map(await Promise.all(dirs.map(async d => [d, await accountOf(d)])))
-    return group({ sessions, locks, accounts, ...detectProjects() })
+    try {
+      const [sessions, locks] = await Promise.all([readSessions({ claudeDirs: CLAUDE_DIRS }), readIdeLocks({ claudeDirs: CLAUDE_DIRS })])
+      lastSessions = sessions
+      const dirs = [...new Set(sessions.map(s => s.claudeDir))]
+      const accounts = new Map(await Promise.all(dirs.map(async d => [d, await accountOf(d)])))
+      return group({ sessions, locks, accounts, ...detectProjects() })
+    } finally {
+      sessionsRead = true
+    }
   },
 })
 /** Each agent's model, effort, files and notes, from its window on the Agents page (agent-settings-routes.mjs). */
@@ -993,16 +1003,22 @@ function lensWorld() {
 const lensCost = makeLensCost({ claudeDirs: CLAUDE_DIRS, watched: () => tokenRoute.snapshot() })
 const allProjectsRoute = makeAllProjectsRoute({
   run: async prev => {
+    // before the first session scan has settled every card would say Offline: the page keeps Reading the projects…
+    if (!sessionsRead) return prev
     // ⚠️ the REAL worktree names, listed once per round: scanTranscript keeps one cached scan per file, shared with
     // the Agents page (describeAgent) and solo walkthroughs, and each call consumes the lines added since the last
     // one. An empty set would record no worktree from those lines, and they would be lost to the others for good.
+    // listWorktrees never throws: it gives an empty list when git fails or the watched project has no repo. The
+    // round STILL RUNS then (skipping it would leave the page on Reading the projects… for ever for a project with
+    // no repo), but scanWith answers every scan with null without calling scanTranscript, so the cards have no
+    // latest line for that round and the shared scan is left untouched.
     const trees = await listWorktrees()
     const known = new Set(trees.map(w => path.basename(w.path)))
     return collect({
       world: lensWorld,
       prev,
       cost: p => lensCost.cost(p, { match: p.match, tokens: p.tokens, isWatched: p.watched }),
-      scan: (file, cwd) => scanTranscript(file, String(cwd || '').toLowerCase(), known),
+      scan: scanWith(known, scanTranscript),
     })
   },
 })
@@ -1113,7 +1129,9 @@ console.log(`Yz Agent Orchestration on http://127.0.0.1:${PORT}${CONFIG.project 
 startPhone({ getStatus, relay, run: claudeRun, sessions: liveSessions, transcriptFile, gh, alerts: () => predictRoute.alerts(), prs: () => prListRoute.list.snapshot().items, projects: () => allProjectsRoute.snapshot() })
 
 detectRoute.start() // other orchestrations: scanned now and every 10 seconds, before the fetch below can hold it up
-allProjectsRoute.start() // All projects: a round now and every 10 seconds, after the detection scan it reads from
+// All projects: a round now and every 10 seconds. Started together with the detection above, so nothing orders the
+// two: a round returns the last answer (none at first) until the first detection scan has settled (sessionsRead).
+allProjectsRoute.start()
 
 await fetchOrigin()
 setInterval(fetchOrigin, FETCH_EVERY_MS).unref()

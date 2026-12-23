@@ -12,6 +12,7 @@
 //   collect({ world, cost, ... })            ONE round. world() gives the projects (with how to find their sessions),
 //                                            every live session and the detection's orchestrations.
 //   makeAllProjectsRoute({ run, everyMs? })  -> { handle, tick, snapshot, start, stop }
+//   scanWith(known, scanTranscript)          the round's transcript scan; null with no worktree name (see below)
 //
 // THE TICK: on its own 10 second timer, never on a request, so opening the page costs nothing. One round at a time
 // (a tick that starts while another still runs returns at once). A round that throws keeps the last answer.
@@ -57,10 +58,21 @@ export async function collect({ world, cost = () => null, root, now = () => Date
     })
     const theirs = under.filter(s => ownerOf(s.cwd, projects) === null)
     if (under.length && !theirs.length) return [] // every live session here is on an added project's card
-    return [noticedCard(o, standingWaits(entries, theirs.map(s => ({ sessionId: s.sessionId, label: s.name })), readTail).length)]
+    // some of them are, some are not: count only the sessions of no project, as the waits are, so none counts twice
+    const own = theirs.length === under.length ? o : { ...o, agents: theirs, busy: theirs.filter(s => s.status === 'busy').length }
+    return [noticedCard(own, standingWaits(entries, theirs.map(s => ({ sessionId: s.sessionId, label: s.name })), readTail).length)]
   })
   return { builtAt: new Date(at).toISOString(), totals: totals(cards), projects: orderCards(cards), noticed }
 }
+
+/**
+ * The round's scan of a transcript (server.mjs hands it scanTranscript and the worktree names listed for the round).
+ * ⚠️ With NO worktree name it answers null and never calls scanTranscript: that scan is cached per file and shared
+ * with the Agents page and solo walkthroughs, and each call consumes the lines added since the last one, so a scan
+ * with an empty set would lose their worktree mentions for good. A null scan is no latest line (project-lens.mjs).
+ */
+export const scanWith = (known, scanTranscript) =>
+  known.size ? (file, cwd) => scanTranscript(file, String(cwd || '').toLowerCase(), known) : async () => null
 
 export function makeAllProjectsRoute({ run, everyMs = 10_000 }) {
   let last = null

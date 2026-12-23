@@ -367,7 +367,7 @@ test('a broken request body never reaches an action', async () => {
 // ═══ the orchestration: two more reads, nothing more ═══
 
 test('the orchestration and a flow sheet are GET only, behind the session, and a flow id comes from the address alone', async () => {
-  for (const p of ['/phone/api/orchestration', '/phone/api/flow?id=login']) {
+  for (const p of ['/phone/api/orchestration', '/phone/api/flow?id=login', '/phone/api/projects']) { // the Projects tab's read too (spec section 9)
     const r = await request('GET', p)
     assert.equal(r.status, 401, `${p} without a session`)
     assert.equal(r.headers['cache-control'], 'no-store')

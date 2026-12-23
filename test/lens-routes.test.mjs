@@ -101,6 +101,19 @@ test('a noticed folder whose live sessions all belong to an added project is lef
   assert.deepEqual(mixed.noticed.map(n => [n.key, n.waiting]), [['d:/stuff', 1]])
 })
 
+test('a noticed folder with live sessions of an added project and of none counts only those of none as online and busy', async () => {
+  const LOOSE = { id: 'loose', name: 'Loose', repo: '', sessionCwdMatch: 'loose', match: 'loose', tokens: undefined, watched: false }
+  const projects = [...PROJECTS, LOOSE]
+  // an IDE window on a parent folder: Loose's busy session (on Loose's card) and one idle session of no project
+  const ide = { key: 'd:/stuff', name: 'Stuff', folder: 'D:/Stuff', projectId: null, ide: 'Cursor', online: true, agents: [{ name: 'Agent l', status: 'busy' }, { name: 'Agent x', status: 'idle' }], busy: 1 }
+  const sessions = [sess('l', 'D:/Stuff/loose/app', 'busy'), sess('x', 'D:/Stuff/other')]
+  const a = await round({}, { world: { projects, sessions, orchestrations: [ide] } })
+  assert.deepEqual(a.noticed.map(n => [n.key, n.online, n.busy]), [['d:/stuff', 1, 0]])
+  // the other way round: the session of no project is the busy one
+  const b = await round({}, { world: { projects, sessions: [sess('l', 'D:/Stuff/loose/app'), sess('x', 'D:/Stuff/other', 'busy')], orchestrations: [ide] } })
+  assert.deepEqual(b.noticed.map(n => [n.key, n.online, n.busy]), [['d:/stuff', 1, 1]])
+})
+
 test('a project whose data folder is missing is a broken card; the others carry on', async () => {
   const a = await round({ side: { missing: true, problems: ['The data folder of Side is missing.'] } })
   const side = a.projects.find(c => c.id === 'side')
@@ -189,9 +202,24 @@ test('a round is handed the last answer; a round that throws keeps it; two ticks
   assert.equal(route.snapshot().builtAt, 'round 3')
 })
 
+test('the round scans with the real worktree names, and with none it answers no scan without touching the shared one', async () => {
+  const calls = []
+  const scanTranscript = async (...a) => { calls.push(a); return { last: 'x' } }
+  // no worktree listed (git failed, or the watched project has no repo): the shared cached scan is never consumed
+  const none = R.scanWith(new Set(), scanTranscript)
+  assert.equal(await none('a.jsonl', 'C:/Work/Main'), null)
+  assert.equal(calls.length, 0)
+  const known = new Set(['Main', 'Main-wt'])
+  const some = R.scanWith(known, scanTranscript)
+  assert.deepEqual(await some('a.jsonl', 'C:/Work/Main'), { last: 'x' })
+  assert.deepEqual(await some('b.jsonl', undefined), { last: 'x' })
+  assert.deepEqual(calls.map(c => [c[0], c[1]]), [['a.jsonl', 'c:/work/main'], ['b.jsonl', '']])
+  assert.ok(calls.every(c => c[2] === known), 'the set listed for the round, never a new one')
+})
+
 test('the server builds the route, answers it, starts it, and hands the phone its snapshot', () => {
   const src = fs.readFileSync(path.join(HERE, '..', 'server.mjs'), 'utf8')
-  assert.match(src, /import \{ collect, makeAllProjectsRoute \} from '\.\/lens-routes\.mjs'/)
+  assert.match(src, /import \{ collect, makeAllProjectsRoute, scanWith \} from '\.\/lens-routes\.mjs'/)
   assert.match(src, /import \{ makeLensCost \} from '\.\/lens-cost\.mjs'/)
   assert.match(src, /if \(await allProjectsRoute\.handle\(req, res, url\)\) return/)
   assert.match(src, /allProjectsRoute\.start\(\)/)
@@ -202,5 +230,14 @@ test('the server builds the route, answers it, starts it, and hands the phone it
   assert.match(round, /new Set\(trees\.map\(w => path\.basename\(w\.path\)\)\)/)
   assert.doesNotMatch(round, /new Set\(\)/)
   assert.doesNotMatch(round.match(/scan: .*/)?.[0] ?? '', /listWorktrees/) // never once per scan
+  // with no worktree listed the round still runs, but its scan is scanWith's null answer, never scanTranscript itself
+  assert.match(round, /scan: scanWith\(known, scanTranscript\)/)
+  assert.doesNotMatch(round, /scanTranscript\(/)
+  // the first round waits for the first session scan to settle (well or not), so no card says Offline by mistake
+  assert.match(src, /let sessionsRead = false/)
+  const detect = src.slice(src.indexOf('const detectRoute = makeDetectRoute('), src.indexOf('/** Each agent'))
+  assert.match(detect, /\} finally \{\s*sessionsRead = true\s*\}/)
+  assert.ok(round.indexOf('if (!sessionsRead) return prev') !== -1, 'the round returns the last answer until then')
+  assert.ok(round.indexOf('if (!sessionsRead) return prev') < round.indexOf('await listWorktrees()'))
   assert.ok(src.slice(src.indexOf('startPhone({')).split('\n')[0].includes('projects: () => allProjectsRoute.snapshot()')) // the phone gets the kept round
 })

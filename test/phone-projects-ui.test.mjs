@@ -88,6 +88,18 @@ test('noticed folders have their own heading; none means no heading', () => {
   assert.match(J.view({ ...DATA, noticed: [{ name: 'Old', ide: null, online: 0, busy: 0, waiting: 0, lastSeen: new Date(2026, 11, 22, 9).toISOString() }] }, NOW), /Offline · last seen 22 Dec/)
 })
 
+test('nothing from the data reaches an attribute raw: a quote in any field cannot close one', () => {
+  const nasty = `x"><b a='1'>&y`
+  const projects = [card({ id: nasty, name: nasty, state: nasty, problems: [nasty], latest: { agent: nasty, text: nasty, at: NOW }, asOf: nasty }), card({ id: nasty, broken: true, problems: [nasty] })]
+  const noticed = [{ key: nasty, name: nasty, folder: nasty, ide: nasty, online: 1, busy: 0, waiting: 0, lastSeen: null }, { key: nasty, name: nasty, ide: nasty, online: 0, lastSeen: nasty }]
+  const h = J.view({ ...DATA, projects, noticed }, NOW)
+  assert.ok(!h.includes(nasty), 'the raw value is never drawn')
+  assert.ok(h.includes('x&quot;&gt;&lt;b a=&#39;1&#39;&gt;&amp;y'), 'it is drawn escaped')
+  // the only attributes the tab writes are its own classes and role, and each one closes where it should
+  for (const tag of h.match(/<[^>]+>/g)) assert.match(tag, /^<\/?[a-z0-9]+(\s+(class|role)="[a-z0-9 -]*")*>$/, tag)
+  assert.match(h, /class="ph-proj-state ph-proj-idle"/) // a state that is not one of the five is drawn as idle, never as a class from the data
+})
+
 test('before the first answer the tab says it is reading', () => {
   assert.match(J.view(null, NOW), /Reading the projects…/)
   assert.match(J.view({ builtAt: null, totals: {}, projects: [], noticed: [], more: {} }, NOW), /Reading the projects…/)

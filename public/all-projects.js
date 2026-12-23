@@ -130,6 +130,7 @@
   let failedAt = null // when a read first failed, null while reads work
   let drawn = null // the parts on the page now
   let waitShown = null // the waiting line on the page now (before the first answer), so it is not written again
+  let statusShown = null // the header status line this page last sent, so it is not sent again (see paint)
   let timer = null
   let token = 0 // a read that comes back after the page closed is dropped
 
@@ -185,7 +186,13 @@
     refocus(key)
     window.Shell?.setTitle('All projects', 'projects', ready ? data.projects.length : undefined)
     const waiting = ready ? num(data.totals?.waiting) : 0
-    window.Shell?.setStatus(waiting > 0 ? `<b>${waiting}</b> waiting on you` : '')
+    // ⚠️ The header status line (#pageStatusText) is aria-live too, and Shell.setStatus rewrites it every time it is
+    // called: it is sent only when it changed, or a screen reader would hear the same count every 10 seconds.
+    const status = waiting > 0 ? `<b>${waiting}</b> waiting on you` : ''
+    if (status !== statusShown) {
+      window.Shell?.setStatus(status)
+      statusShown = status
+    }
   }
 
   async function load() {
@@ -228,6 +235,7 @@
     token++
     drawn = null
     waitShown = null
+    statusShown = null // the shell blanks the status line on every view change, before this page opens
     paint()
     load()
     window.clearInterval(timer)
