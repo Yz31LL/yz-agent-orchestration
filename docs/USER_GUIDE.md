@@ -473,6 +473,7 @@ you are watching it or not, and nothing is switched or restarted. The line at th
 3. **An agent** (click its name): its steps, oldest at the top: what it said, what you asked it, messages from
    other agents, and each thing it did as one line (`Ran: git status`, `Read: server.mjs`) with the first line of
    the result under it. A step that failed is marked `failed`. New steps arrive by themselves every 5 seconds.
+   A session that has closed keeps its steps and its name, marked `session ended`.
    **Load earlier** at the top brings the 200 steps before the ones shown.
 4. **Show raw** on a step unfolds the exact line Claude Code wrote for it, and for its result. **Hide raw** folds
    it again.
@@ -495,7 +496,8 @@ Things to know:
   project's repository at that moment. It clears by itself once it can.
 - A wrong or old address says `This project is no longer in the list.` or `Not found in this project.`, with a
   link back.
-- The first time you open a project with very long sessions, it can take a few seconds to read them.
+- The first time you open a project with very long sessions, it can take a few seconds to read them. Right
+  after the dashboard starts, these pages say `Reading…` for a few seconds while it finds the live sessions.
 
 On the phone the same look is smaller: see **Projects** in section 15.
 
