@@ -64,6 +64,9 @@ import { makeAccountCache, makeDetectRoute } from './detect-routes.mjs'
 import { readSessions, readIdeLocks } from './claude-registry.mjs'
 import { group } from './orchestration-detect.mjs'
 import { DETECT_FILE } from './detect-store.mjs'
+// every project at once (lens-routes.mjs): a read-only card per project, built on its own 10 second tick
+import { collect, makeAllProjectsRoute } from './lens-routes.mjs'
+import { makeLensCost } from './lens-cost.mjs'
 import { CONFIG_JSON, CURRENT_PROJECT, effectiveStore, projectRaw, readProjects } from './project-store.mjs'
 import { makeInsightServer } from './insight-wiring.mjs'
 // the four smart features connected through their contracts (smart-wiring.mjs)
@@ -944,12 +947,15 @@ function detectProjects() {
 }
 // Other orchestrations running on this machine (detect-routes.mjs): Claude Code sessions in other IDE windows,
 // grouped by project folder, with the account and usage that runs each. The account file is re-read only when it changes.
+/** Every live session as the detection scan last read them (claude-registry.mjs): the All projects round reads this, never the registry a second time. */
+let lastSessions = []
 const accountOf = makeAccountCache()
 const detectRoute = makeDetectRoute({
   file: DETECT_FILE,
   port: PORT,
   scan: async () => {
     const [sessions, locks] = await Promise.all([readSessions({ claudeDirs: CLAUDE_DIRS }), readIdeLocks({ claudeDirs: CLAUDE_DIRS })])
+    lastSessions = sessions
     const dirs = [...new Set(sessions.map(s => s.claudeDir))]
     const accounts = new Map(await Promise.all(dirs.map(async d => [d, await accountOf(d)])))
     return group({ sessions, locks, accounts, ...detectProjects() })
@@ -961,6 +967,38 @@ const agentSettingsRoute = makeAgentSettingsRoute({ port: PORT })
 const phoneRoute = makePhoneDesktopRoute({ port: PORT })
 /** Pipeline tokens (token-routes.mjs): what the transcripts spent, from a running index built in the background. */
 const tokenRoute = makeTokenRoute({ claudeDirs: CLAUDE_DIRS, match: CONFIG.sessionCwdMatch, names: async () => new Map((await liveSessions()).map(s => [s.sessionId, s.name])), labelOf, placed: o => predictRoute.placed(o) })
+/**
+ * All projects (lens-routes.mjs): every added project and every noticed folder, read only. A project's settings are
+ * read each round, so one added since start counts; `match` is how its sessions' transcripts are found (its
+ * sessionCwdMatch, else the last part of its repo), as project-store.mjs projectForCwd finds them.
+ */
+function lensWorld() {
+  let base = {}
+  try { base = JSON.parse(readFileSync(CONFIG_JSON, 'utf8')) } catch { /* no config.json: the store alone */ }
+  const store = effectiveStore(readProjects(undefined, () => {}), base)
+  const currentId = CURRENT_PROJECT?.id ?? store.projects.find(p => p.primary)?.id
+  const projects = store.projects.map(p => {
+    const raw = projectRaw(base, store, p)
+    const repo = typeof raw.repo === 'string' ? raw.repo : ''
+    const sessionCwdMatch = typeof raw.sessionCwdMatch === 'string' ? raw.sessionCwdMatch : ''
+    return {
+      id: p.id, name: p.name, ...(p.primary ? { primary: true } : {}), repo, sessionCwdMatch,
+      match: sessionCwdMatch || repo.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '',
+      tokens: raw.tokens, watched: p.id === currentId,
+    }
+  })
+  return { projects, sessions: lastSessions, orchestrations: detectRoute.list() }
+}
+/** What each project's agents spent (lens-cost.mjs): the watched project from Pipeline tokens' own index, any other from its cache under data/lens-cache. */
+const lensCost = makeLensCost({ claudeDirs: CLAUDE_DIRS, watched: () => tokenRoute.snapshot() })
+const allProjectsRoute = makeAllProjectsRoute({
+  run: prev => collect({
+    world: lensWorld,
+    prev,
+    cost: p => lensCost.cost(p, { match: p.match, tokens: p.tokens, isWatched: p.watched }),
+    scan: (file, cwd) => scanTranscript(file, String(cwd || '').toLowerCase(), new Set()),
+  }),
+})
 /** Predict and warn (predict-routes.mjs): alerts, estimates and per flow tokens, on Pipeline tokens' own index. No model runs. */
 const predictRoute = makePredictRoute({ index: tokenRoute.index, names: async () => new Map((await liveSessions()).map(s => [s.sessionId, s.name])), live: async () => new Map((await liveSessions()).filter(s => !s.pinned).map(s => [s.sessionId, s.name])), labelOf, riskOf: riskLevelOf(riskOf) })
 // Routing reads the risk level (quality) and a flow's tokens (predict); a flow's outcome line waits until its tokens
@@ -988,6 +1026,7 @@ const server = createServer(async (req, res) => {
   try {
     if (await projectRoute(req, res, url)) return
     if (await detectRoute.handle(req, res, url)) return
+    if (await allProjectsRoute.handle(req, res, url)) return
     if (FACTORY_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) {
       // `fetched`: Send reuses the server's own fetch of origin when it is under a minute old (pr-routes.mjs)
       const fetched = remote => (remote === 'origin' && fetchState.ok ? fetchState.at : null)
@@ -1067,6 +1106,7 @@ console.log(`Yz Agent Orchestration on http://127.0.0.1:${PORT}${CONFIG.project 
 startPhone({ getStatus, relay, run: claudeRun, sessions: liveSessions, transcriptFile, gh, alerts: () => predictRoute.alerts(), prs: () => prListRoute.list.snapshot().items })
 
 detectRoute.start() // other orchestrations: scanned now and every 10 seconds, before the fetch below can hold it up
+allProjectsRoute.start() // All projects: a round now and every 10 seconds, after the detection scan it reads from
 
 await fetchOrigin()
 setInterval(fetchOrigin, FETCH_EVERY_MS).unref()

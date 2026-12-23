@@ -23,7 +23,7 @@
 // THE TICK: one at a time (a tick that starts while another still scans returns at once), and detected.json is
 // written only when a step raised events, else at most once a minute, not on every 10 s round.
 //
-//   makeDetectRoute({ scan, file, now?, port, everyMs? }) -> { handle(req, res, url), tick(), start(), stop() }
+//   makeDetectRoute({ scan, file, now?, port, everyMs? }) -> { handle(req, res, url), tick(), list(), start(), stop() }
 //   makeAccountCache({ read?, stat? }) -> async accountOf(claudeDir), the same answer as accountFor(claudeDir)
 import fsPromises from 'node:fs/promises'
 import { accountFile, accountFor } from './claude-account.mjs'
@@ -120,6 +120,8 @@ export function makeDetectRoute({ scan, file, now = () => Date.now(), port, ever
   return {
     handle,
     tick,
+    /** The orchestrations as the route lists them (live, then remembered offline), for lens-routes.mjs: no request, no Host check. ⚠️ Carries the account: a caller that serves it further must drop that (project-summary.mjs noticedCard does). */
+    list: () => body(null).orchestrations,
     start() {
       if (timer) return
       // a round that throws (a remembered file broken in a way readState lets through) is skipped: on a timer an
