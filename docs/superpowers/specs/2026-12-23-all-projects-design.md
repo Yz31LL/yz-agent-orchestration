@@ -310,9 +310,10 @@ This keeps the phone's standing rule (it shows written words, never results) and
 - `lastMove` is a stat per live session. No transcript is read for a card except the one scan that gives the
   latest step, which reads only the bytes added since the last scan (`scanTranscript`).
 - A session file is scanned for the zoom path only while a page asks: a level 2 page (each agent's latest step), a
-  level 3b page, or the phone's project and steps views. The scan is the ONE cached scan per session file that the
-  cards, the Agents page and solo walkthroughs share, and it is kept until the server restarts (changed while
-  planning Part 2: dropping it would re-read the whole file and restart the step numbers under an open page).
+  level 3b page, **Show raw** on a step, or the phone's project and steps views. The scan is the ONE cached scan per
+  session file that the cards, the Agents page and solo walkthroughs share, and it is kept until the server
+  restarts or the file gets shorter, when a new scan replaces it (changed while planning Part 2: dropping it would
+  re-read the whole file and restart the step numbers under an open page).
 - Cost: at most one recount a minute per project, one project at a time.
 
 ## 9. Testing
@@ -363,7 +364,8 @@ Decided while planning and building Part 2 (2026-12-23). Each is a deliberate di
    never when its id is a live session of another project.
 5. **The phone** asks for steps at its summary pace, shows them newest first, keeps the newest 200 and has no
    Load earlier. Its one-project view lists open flows only, with a count of those finished in the last 7 days; a
-   flow has no page of its own there.
+   flow has no page of its own there. That count is of the 50 flows the PC lists, open ones first, so with many
+   open flows it can be lower than the real number.
 6. **A flow's agent links to its steps** only when a live session of the project has exactly that name (letter
    case aside).
 7. **The zoom pages are drawn inside the All projects section**: the rail stays on All projects, and the address
@@ -375,3 +377,18 @@ Decided while planning and building Part 2 (2026-12-23). Each is a deliberate di
 10. **The steps need the watched project's worktree names.** They are read with the same scan as the Agents page,
     which takes the worktree names of the watched project's repository; with none (no git repository, or git
     failing), every agent's page says `The steps cannot be read right now.` (section 7).
+11. **Level 2 shows each agent's latest ACTION**, not its latest step: that action's short label
+    (`Ran: npm test`), as the cards show it, never the agent's words.
+12. **Level 3b also shows your requests and the messages other agents sent it**, each as one step beside the
+    agent's own words and actions (on the phone too, cut to 1,000 characters).
+13. **No resolved path is checked to stay inside its folder** (section 5 said one would be). Instead every id is
+    held to its pattern (project id, flow slug, safe session id) before it becomes part of a path, so no id can
+    carry a separator or `..`.
+14. **The step numbers carry an epoch.** A step is named by its number in the session's scan, and a server restart
+    or a new scan of a file that got shorter numbers the steps anew (even higher than before); more changes since
+    the cursor than one page holds would leave a gap. So the steps answer carries `epoch` (the server's boot id and
+    the scan's id) and `reset` (more matched than one page). On a changed epoch, `reset` or a lower cursor, the PC
+    page empties its list and every raw box and reads the newest page in the same round; the phone does the same
+    (on `reset` it starts from the answer, which is already the newest page). `unread` is none of these: it keeps
+    the steps. **Show raw** sends the epoch its steps were drawn under (`raw?session=&seq=&epoch=`), and a stale
+    one answers 410 `This step can no longer be read.` before any line is read.
