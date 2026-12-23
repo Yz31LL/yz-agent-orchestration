@@ -6,6 +6,7 @@
 // earlier version wrote (when this was a 24-hour Trash) is read as it is: no migration ever moves a file. The
 // flow's evidence (data/evidence/<id>/) is NOT moved: it stays where the flow's refs point, so a restore is
 // whole, and it is removed only by Delete for good (purge).
+// The flow's page (data/pages/<id>.html, flow-page.mjs) follows the same rule: it stays in place, and purge removes it.
 //
 // Rules this file keeps:
 // - A restore writes the flow back EXACTLY as stored, its updatedAt included: it does not go
@@ -22,6 +23,7 @@ import path from 'node:path'
 
 import { writeAtomic } from './atomic-write.mjs'
 import { DATA_DIR, EVIDENCE_DIR, FLOWS_DIR, validateFlow } from './flows.mjs'
+import { removePage } from './flow-page.mjs'
 
 export const TRASH_DIR = path.join(DATA_DIR, 'trash')
 
@@ -166,6 +168,7 @@ export function purge(id, { remove: rm = remove } = {}) {
     const dir = path.resolve(root, id)
     if (!dir.startsWith(root + path.sep)) throw refusal('Outside the evidence folder.', 400)
     rm(dir)
+    removePage(id, { remove: rm }) // its page, held to its own folder by flow-page.mjs pageFile
   }
   rm(entryFile(id))
 }

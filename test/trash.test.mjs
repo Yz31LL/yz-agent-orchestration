@@ -237,3 +237,34 @@ test('isTrashed, the guard the routes and the CLI share: an entry AND no live fl
   assert.equal(T.isTrashed('dark'), false)
   assert.equal(T.isTrashed('../x'), false)
 })
+
+// ═══ a flow's page (flow-page.mjs) follows its evidence ═══
+
+const P = await import('../flow-page.mjs')
+/** Flow `id` seeded, with a page file stored for it. */
+function seedWithPage(id) {
+  seed(id)
+  const src = path.join(F.DATA_DIR, `${id}-src.html`)
+  fs.writeFileSync(src, '<!doctype html><p>page</p>')
+  P.storePage(id, src)
+}
+
+test('a deleted flow keeps its page file, a restore finds it, and only Delete for good removes it', () => {
+  seedWithPage('paged-a')
+  T.moveToTrash('paged-a', { now: T0 })
+  assert.equal(String(P.readPage('paged-a')), '<!doctype html><p>page</p>', 'delete leaves the file where it is')
+  T.restoreFromTrash('paged-a')
+  assert.equal(String(P.readPage('paged-a')), '<!doctype html><p>page</p>', 'a restored flow has its page')
+  T.moveToTrash('paged-a', { now: T0 })
+  T.purge('paged-a')
+  assert.equal(P.readPage('paged-a'), null, 'Delete for good removes it')
+  assert.doesNotThrow(() => T.purge('paged-a'), 'and is safe when it is gone already')
+})
+
+test('purge leaves the page alone when a live flow has that id again', () => {
+  seedWithPage('paged-b')
+  T.moveToTrash('paged-b', { now: T0 })
+  seedWithPage('paged-b') // the id is in use again, with a page of its own
+  T.purge('paged-b')
+  assert.equal(String(P.readPage('paged-b')), '<!doctype html><p>page</p>')
+})
