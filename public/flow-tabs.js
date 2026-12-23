@@ -1,7 +1,8 @@
-// The four views of an opened flow, as tabs on its title row (flows.js draws them):
+// The views of an opened flow, as tabs on its title row (flows.js draws them):
 //   Output   the story, one picture, how to test it, and Details folded away (flow-output.js)
 //   Explain  a walkthrough, one slide at a time: what and why, before and after, how it works,
 //            its path through the agents, the QA result (flow-explain.js, flow-explain-view.js)
+//   Page     ONE page the flow's agent wrote when asked, in a locked frame (flow-page.js). Never on a solo flow.
 //   Status   what is built, missing and waiting on you, row by row (flow-status.js)
 //   Process  the chart of how it got there (flow-chart.js)
 //   Live     a solo walkthrough only (flow-live.js): what the session did, step by step, as it works. A solo
@@ -11,11 +12,14 @@
 //   step(view, by, f)      the view `by` places along `f`'s tabs, wrapping (the Left and Right keys)
 //   fit(view, f, { fresh }) the view to open `f` on: Live for a solo flow opened fresh, never a tab it lacks
 //   view.get / set         the remembered choice, localStorage `flows.view` (JSON like
-//                          flows.js's other `flows.` keys); anything unreadable is Output; Live is never remembered
+//                          flows.js's other `flows.` keys); anything unreadable is Output; Live and Page are never remembered
 ;(() => {
-  const VIEWS = ['output', 'explain', 'status', 'process']
+  const VIEWS = ['output', 'explain', 'page', 'status', 'process']
   const SOLO_VIEWS = ['live', 'output', 'status', 'process']
-  const NAMES = { live: 'Live', output: 'Output', explain: 'Explain', status: 'Status', process: 'Process' }
+  // The tabs a choice is remembered for. Not Live (a solo flow only), and not Page: most flows have no page, and a
+  // flow must never open by itself onto an empty tab.
+  const KEPT = ['output', 'explain', 'status', 'process']
+  const NAMES = { live: 'Live', output: 'Output', explain: 'Explain', page: 'Page', status: 'Status', process: 'Process' }
   const KEY = 'flows.view'
   const viewsOf = f => (f?.solo ? SOLO_VIEWS : VIEWS)
 
@@ -23,11 +27,11 @@
     get() {
       try {
         const v = JSON.parse(localStorage.getItem(KEY))
-        return VIEWS.includes(v) ? v : 'output'
+        return KEPT.includes(v) ? v : 'output'
       } catch { return 'output' }
     },
-    // only a tab every flow has is remembered: a solo flow always opens on Live, and no other flow has it
-    set(v) { try { if (VIEWS.includes(v)) localStorage.setItem(KEY, JSON.stringify(v)) } catch {} },
+    // only a remembered tab is stored: a solo flow always opens on Live, and Page is opened by hand
+    set(v) { try { if (KEPT.includes(v)) localStorage.setItem(KEY, JSON.stringify(v)) } catch {} },
   }
 
   const tabs = (current, f) =>

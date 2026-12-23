@@ -2,7 +2,7 @@
 // can sit on the title row between them):
 //
 //   head   ← Flows
-//          Title of the flow                [Output | Explain | Status | Process] ?   (the tabs are flows.js's)
+//          Title of the flow                [Output | Explain | Page | Status | Process] ?   (the tabs are flows.js's)
 //   sub    The why, its first sentence, more
 //          Agent 3 · ABC-1 · dev · open · ● QA failed · updated 2m               ⋯   (ONE muted meta line)
 //          build  Request › Master › Agent 3 › QA › Push › Output                    (the path, flow-route.js line;
@@ -41,6 +41,7 @@
     `<p><b>How to test</b>: try each ${dfn('test step')} and tick I saw this; the ticks stay in this browser only.</p>` +
     '<p><b>Details</b>: the full summary and the commits.</p>' +
     '<p><b>Explain</b> walks through the flow one slide at a time: what and why, before and after, how it works, its path through the agents and the QA result.</p>' +
+    '<p><b>Page</b> is one page written by the agent of the flow when you ask for it: a diagram, a deck, a board, whatever fits the work. It runs inside a locked frame: it cannot read the dashboard, and loads nothing from the web. <b>Present</b> shows it full screen.</p>' +
     '<p><b>Live</b> (a solo walkthrough only) is what the session did, step by step, as it works: the newest step is last, with the agent\'s own words under the step they followed.</p>' +
     '<p><b>Cost</b>: the tokens this flow used and about what they cost at the configured prices. A reply counts for the flow when its agent was working on it at the time, shared evenly when that agent had several flows open. Beside it, an estimate from similar finished flows, and once it finished, the estimate against what it really took.</p>' +
     '<p><b>Send</b>: when the agent says the work is ready, review it here and send it as a pull request; nothing is sent until you click.</p>' +

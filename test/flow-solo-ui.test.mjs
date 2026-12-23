@@ -156,11 +156,11 @@ const Tabs = window.FlowTabs
 const L = window.FlowLive
 const withSolo = extra => soloFlow({ solo: { ...soloFlow().solo, ...extra } })
 
-test('a solo flow has the tabs Live, Output, Status and Process, and no Explain; any other flow is unchanged', () => {
+test('a solo flow has the tabs Live, Output, Status and Process, and no Explain or Page', () => {
   const names = h => [...h.matchAll(/data-view="(\w+)"/g)].map(m => m[1])
   assert.deepEqual(names(Tabs.tabs('live', soloFlow())), ['live', 'output', 'status', 'process'])
-  assert.deepEqual(names(Tabs.tabs('output', plain())), ['output', 'explain', 'status', 'process'])
-  assert.deepEqual(names(Tabs.tabs('output')), ['output', 'explain', 'status', 'process'])
+  assert.deepEqual(names(Tabs.tabs('output', plain())), ['output', 'explain', 'page', 'status', 'process'])
+  assert.deepEqual(names(Tabs.tabs('output')), ['output', 'explain', 'page', 'status', 'process'])
   assert.match(Tabs.tabs('live', soloFlow()), /id="flTabLive" aria-controls="flPanelLive" aria-selected="true" tabindex="0" data-view="live">Live</)
 })
 

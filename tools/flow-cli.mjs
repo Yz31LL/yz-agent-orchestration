@@ -43,6 +43,7 @@ import { rulesCommands, withQaRules, withRules } from './rules-cli.mjs'
 import { securityCommands } from './security-cli.mjs'
 import { seniorCommands } from './senior-cli.mjs'
 import { sayCommands, storyBlock } from './story-cli.mjs'
+import { pageBlock, pageCommands } from './page-cli.mjs'
 
 /** Flags that take no value. Every other `--x` takes the next argument. */
 const BOOLEAN = new Set(['text', 'open', 'waiting', 'replace', 'clear', 'archived'])
@@ -117,6 +118,8 @@ The Output, what the user sees first: when a piece of work is finished, record
    time, like [idempotency], so the dashboard can explain it; define an unusual one with factory.mjs term
   result <flow> --shot <path> [--caption "..."] [--before]   a screenshot of the result; --before: how it looked before
   diagram <flow> "[actor] User -> Page: clicks; Page -> [store] Storage" [--before] [--clear]   how it works, when there is nothing to screenshot
+  page <flow> --file <path.html> --title "<short title>" | --clear   ONE self-contained HTML page, ONLY when the user asked for one:
+   nothing loads from the web (embed images, inline script and style, no eval), at most 1 MB; links and forms do nothing
   change <flow> --before "<how it was>" --after "<how it is now>"   one plain line each (140), or --clear
   before and after: before you change anything visible take a result --before shot; after, the result shot;
    always say the change with flow change; for work with no screen, draw diagram --before when the structure changed
@@ -408,6 +411,7 @@ function outputBlock(flow, config) {
     `  summary: ${isText(out.summary) ? `yes, ${count(out.changes?.length || 0, 'change')}` : 'none yet'}`,
     `  test steps: ${steps.length || 'none yet'}`,
     ...steps.map((t, i) => `    ${i + 1}. [${t.id}] ${t.do} -> ${t.expect}${t.shot ? '' : ' (no shot)'}`),
+    ...pageBlock(flow),
     ...handBlock(flow),
     ...prBlock(flow),
     ...planBlock(flow),
@@ -555,6 +559,7 @@ const COMMANDS = {
   'test-step': cmdTestStep,
   'test-clear': cmdTestClear,
   ...sayCommands(NO_NAME),
+  ...pageCommands(NO_NAME),
   ...changeCommands(NO_NAME),
   ...handCommands(NO_NAME),
   ...prCommands(NO_NAME),

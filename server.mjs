@@ -45,6 +45,7 @@ import { readWaits, standingWaits, tailAfter } from './waiting.mjs' // sessions 
 import { useSessionReplies, useWaitingSessions } from './human-routes.mjs' // Human review lists those sessions, and replies to them
 import { makeSessionReplies } from './session-replies.mjs' // the user's reply to a waiting session, as one message
 import { hostAllowed } from './local-origin.mjs'
+import { frameRefused, staticHeaders } from './page-lock.mjs'
 import { pushEnv } from './pr-routes.mjs'
 import { makeOrchestration, pulse } from './orchestration.mjs'
 import { buildFlow, pushCount } from './flow.mjs'
@@ -979,6 +980,8 @@ const server = createServer(async (req, res) => {
   // a website that rebinds its name to 127.0.0.1 sends its own Host: only requests addressed to us are answered (local-origin.mjs)
   if (!hostAllowed(req.headers.host, PORT)) return res.writeHead(403, { 'content-type': 'text/plain' }).end('Unknown host.')
   const url = new URL(req.url, 'http://localhost')
+  // a frame is answered with a flow's page and nothing else from the API (page-lock.mjs): a page cannot point its frame at another route
+  if (frameRefused(req.method, url.pathname, req.headers)) return res.writeHead(403, { 'content-type': 'text/plain' }).end('Not shown in a frame.')
   const began = Date.now()
   res.on('finish', () => insightServer.noteWork(`${req.method} ${url.pathname}`, Date.now() - began)) // the watchdog's Server check
   projectRoute.track(req, res) // a write still being answered holds a project switch back
@@ -1044,7 +1047,7 @@ const server = createServer(async (req, res) => {
     if (file) {
       // Fonts never change; everything else is re-read so an edit shows on reload.
       const cache = file.type === 'font/woff2' ? 'public, max-age=604800' : 'no-store'
-      res.writeHead(200, { 'content-type': file.type, 'cache-control': cache })
+      res.writeHead(200, staticHeaders(file.type, cache)) // HTML carries the frame rule (page-lock.mjs)
       return res.end(await fs.readFile(file.full))
     }
     res.writeHead(404).end('not found')

@@ -53,7 +53,7 @@
   /** A card whose Delete waits on the server's question: { id, message } (FlowBoard.card shows it inline) */
   let cardAsking = null
   let zoom = store.get('zoom', 1) // a number, or 'fit'
-  let view = window.FlowTabs?.view.get() || 'output' // or 'status' / 'process'; `?.`: a test may load no flow-tabs.js
+  let view = window.FlowTabs?.view.get() || 'output' // or 'explain' / 'page' / 'status' / 'process', or 'live' on a solo flow (it starts on a remembered one, never Page or Live); `?.`: a test may load no flow-tabs.js
   let z = 1 // the scale in effect
   /** called with the data after every load (flows-page.js writes the page head from it) */
   const loaded = []
@@ -198,6 +198,7 @@
         ${f.solo ? '<div class="fl-live" id="flPanelLive" role="tabpanel" aria-labelledby="flTabLive"></div>' : ''}
         <div class="fl-out" id="flPanelOutput" role="tabpanel" aria-labelledby="flTabOutput"></div>
         <div class="fl-explain" id="flPanelExplain" role="tabpanel" aria-labelledby="flTabExplain"></div>
+        ${f.solo ? '' : '<div class="fl-page" id="flPanelPage" role="tabpanel" aria-labelledby="flTabPage"></div>'}
         <div class="fl-stat" id="flPanelStatus" role="tabpanel" aria-labelledby="flTabStatus"></div>
         <div class="fl-scroll" id="flPanelProcess" role="tabpanel" aria-labelledby="flTabProcess"></div>
         <div class="fl-drawer" hidden></div>
@@ -345,6 +346,7 @@
     if (view === 'live') return window.FlowLive.fill($('.fl-live', board), f) // a solo flow's walkthrough (flow-live.js)
     if (view === 'output') return f.solo ? window.FlowLive.story($('.fl-out', board), f) : window.FlowOutput.fill($('.fl-out', board), f)
     if (view === 'explain') return window.FlowExplainView.fill($('.fl-explain', board), f)
+    if (view === 'page') return window.FlowPage.fill($('.fl-page', board), f, { readonly: readonly(f) })
     if (view === 'status') {
       window.FlowStatus.fill($('.fl-stat', board), f)
       return window.FlowStatus.revealOnce($('.fl-stat', board), opened) // a link to a node: its row, once
@@ -383,6 +385,11 @@
     $('.fl-explain', board).hidden = view !== 'explain'
     $('.fl-stat', board).hidden = view !== 'status'
     if ($('.fl-live', board)) $('.fl-live', board).hidden = view !== 'live' // a solo flow only
+    const page = $('.fl-page', board) // not on a solo flow
+    if (page) {
+      page.hidden = view !== 'page'
+      if (view !== 'page') window.FlowPage?.leave(page) // the frame goes with the tab: a deck must not keep running unseen
+    }
     const drawer = $('.fl-drawer', board)
     drawer.hidden = view !== 'process' || !drawer.innerHTML
   }
@@ -488,7 +495,8 @@
     load()
   }
   function onBoardKey(e) {
-    // The tabs: Left and Right move along Output, Status and Process, wrapping (the ARIA tabs pattern).
+    // The tabs: Left and Right move along the flow's own (Output, Explain, Page, Status, Process; a solo flow has Live
+    // and no Explain or Page), wrapping (the ARIA tabs pattern).
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest('.fl-tabs [data-view]')) return setView(window.FlowTabs.step(view, e.key === 'ArrowRight' ? 1 : -1, flowOf(opened?.id)), true)
     if (e.key !== 'Enter' || e.target.closest('button, input, select, textarea')) return
     if (e.target.closest('.fl-out [data-goto]')) return onBoardClick(e) // a chart box is a link: Enter opens it

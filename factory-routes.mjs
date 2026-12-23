@@ -33,6 +33,8 @@
 //   POST /api/flows/<id>/complete { completed? }; GET /api/outputs: the user's sign-off and its reminders (completed-routes.mjs)
 //   POST /api/flows/<id>/request-tests { note? ≤ 500 }: stamps output.requestedAt, then relay.queueRequest,
 //                                      { ok, via: 'relay', requestedAt }; the chat agent's own flow: { ok, via: 'chat', text }
+//   GET  /api/flows/<id>/page: the flow's page, agent-written HTML, served ONLY with the lock headers (page-routes.mjs)
+//   POST /api/flows/<id>/request-page { note? ≤ 500 }: stamps output.pageRequestedAt, then relay.queuePageRequest (page-routes.mjs)
 //   GET  /api/flows/<id>/pr            { merge, pr, ready, facts }: what Send would do (pr-routes.mjs)
 //   POST /api/flows/<id>/pr            { pin, confirm: { head, sha, digest } }: push the reviewed commit and open the
 //                                      pull request; needs the send PIN and the page's own Origin (pr-routes.mjs prSend)
@@ -88,6 +90,7 @@ import { handRequestRoute, handTickRoute, humanGet, seniorReleaseRoute, sessionR
 import { askTermRoute, explainRoute, learnRoute, listGlossary, removeRoute, termRoute } from './glossary-routes.mjs'
 import { learnTerms } from './learn.mjs'
 import { originAllowed } from './local-origin.mjs'
+import { pageGet, pageRequestRoute } from './page-routes.mjs'
 import { prGet, prRefresh, prSend } from './pr-routes.mjs'
 import { applyAnswer, applyVerify, derive, EVIDENCE_DIR, FLOW_STATUS, followsAnAsk, listFlows, readFlow, setNodeStatus, SOLO_LOCKED, validateFlow, writeFlow } from './flows.mjs'
 import { withRoute } from './flow-route.mjs'
@@ -130,6 +133,8 @@ function json(res, status, body) {
 
 /** Send a glossary-routes.mjs handler's { status, body }. */
 const send = (res, { status, body }) => json(res, status, body)
+/** Send a page-routes.mjs answer as it stands: its own headers (the page lock), its own bytes. */
+const sendPage = (res, { status, headers, body }) => res.writeHead(status, headers).end(body)
 
 async function body(req) {
   let raw = ''
@@ -204,6 +209,8 @@ export async function factoryRoute(req, res, url, { git, gh, push, pr, port = CO
     if (action === 'drop' && post) return changeFlow(res, id, f => ((f.status = 'dropped'), f)), true
     if (action === 'deliver' && post) return await deliver(res, id, await body(req), relay), true
     if (action === 'request-tests' && post) return requestTests(res, id, await body(req), relay), true
+    if (action === 'page' && (req.method === 'GET' || req.method === 'HEAD')) return sendPage(res, pageGet(id)), true // a flow's page, in its lock headers (page-routes.mjs)
+    if (action === 'request-page' && post) return send(res, pageRequestRoute(id, await body(req), relay)), true
     if (post && USER_ONLY.has(action) && !pageOrigin(req, port)) return json(res, 403, { error: 'The user does this, only from the dashboard page.' }), true
     if (action === 'hand' && post) return send(res, handTickRoute(id, await body(req))), true
     if (action === 'senior-release' && post) return send(res, seniorReleaseRoute(id)), true

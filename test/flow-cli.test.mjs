@@ -451,6 +451,7 @@ test('show prints pure JSON on stdout and the Output block on stderr: the result
     '  summary: yes, 0 changes',
     '  test steps: 1',
     '    1. [t1] Open Settings. -> The moon is there. (no shot)',
+    '  page: none (written only when the user asks for one)',
     '  send: none yet (when the work is ready for the base branch, record it with flow pr: the user sends it)',
   ].join('\n'))
   const flow = F.readFlow('story')
@@ -461,7 +462,7 @@ test('show prints pure JSON on stdout and the Output block on stderr: the result
   flow.output.requestError = 'FAILED: no session named Agent 3'
   F.writeFlow(flow)
   assert.match(run('show', 'story').err, /\n {2}the request for test steps at \S+ was not sent \(FAILED: no session named Agent 3\)$/)
-  assert.equal(run('show', 'dark').err.replace(/\n {2}route: .*/, ''), 'Output\n  story: none yet (the page shows one made from the steps; add yours with flow say)\n  result: none yet\n  before: no shot (take one with result --before before you change anything visible)\n  change: none yet (say how it was and how it is now with flow change)\n  diagram: none yet\n  summary: none yet\n  test steps: none yet\n  send: none yet (when the work is ready for the base branch, record it with flow pr: the user sends it)', 'a shot in its evidence is its visual')
+  assert.equal(run('show', 'dark').err.replace(/\n {2}route: .*/, ''), 'Output\n  story: none yet (the page shows one made from the steps; add yours with flow say)\n  result: none yet\n  before: no shot (take one with result --before before you change anything visible)\n  change: none yet (say how it was and how it is now with flow change)\n  diagram: none yet\n  summary: none yet\n  test steps: none yet\n  page: none (written only when the user asks for one)\n  send: none yet (when the work is ready for the base branch, record it with flow pr: the user sends it)', 'a shot in its evidence is its visual')
 })
 
 test('tools/factory.mjs flow show writes the JSON to stdout and the Output block to stderr', () => {
