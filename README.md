@@ -104,8 +104,8 @@ headless Claude Code turns, billed to your Claude account like any other session
   costs about $7 for its first message.
 - **The answer relay**: each answer pushed to an agent, and each **Request test steps**, is a short turn,
   roughly $0.30 (several for one agent within 30 seconds go as one).
-- **Request a page**: one relay turn in which the flow's agent writes a whole page, so it costs more than a short
-  turn, by how much depends on the page.
+- **Request a page**: one relay delivery, like an answer, roughly $0.30 (batched the same way). The agent then writes
+  the page in its own session, which costs what that work costs.
 - **Explain**: a selection the glossary does not know is one small turn, about a cent.
 - **Learning words**: a flow's marked words the glossary does not know yet, up to 12 in one small turn,
   a fraction of a cent; at most 200 words a day.
@@ -176,12 +176,16 @@ rail adds up what these turns cost.
   the stand-up archive in `data/standup/`) stay on your machine and are git-ignored. A stand-up holds your commit
   subjects and ticket titles as the model wrote them up; it goes only to your own clean run. Clear the run log with `DELETE /api/script/log` or from the page.
 - **A flow's page** is HTML an agent wrote, with its own script, so the dashboard treats it as hostile. Three locks:
-  the page is served with headers that give it an origin of its own and no network (no cookies, no storage, no
-  request, no form, no window, no download; pictures and fonts only when embedded in the file); the frame it is
-  shown in allows scripts and nothing else, and the dashboard neither sends it messages nor listens for any; and
-  the dashboard only ever shows a frame of its own, while the server answers no other route of its data to a
-  frame. What this does not promise: the page can still say anything in its own space, so read it as you would
-  read the agent, and it can use your processor while its tab is open. Leave the tab and it is gone.
+  the page is served with headers that give it an origin of its own, so it cannot read the dashboard or its data
+  or call its routes, and it cannot load or send anything by fetch, XHR, beacon, image, script, font, stylesheet or
+  form (pictures and fonts only when embedded in the file); no window, no download, no storage, no cookies. The
+  frame it is shown in allows scripts and nothing else, and the dashboard neither sends it messages nor listens for
+  any; and the dashboard only ever shows a frame of its own, while the server answers no other route of its data to
+  a frame. What this does not promise: the page can still say anything in its own space, so read it as you would
+  read the agent, and it can use your processor while its tab is open. Leave the tab and it is gone. One known gap:
+  a page can still open a WebRTC connection, which no browser policy stops today. Through it a page could send out
+  only what the page itself holds, plus the fact that it was opened and from which network address; it still cannot
+  read anything of the dashboard.
 
 ## Configuration
 
@@ -598,13 +602,16 @@ file per flow in `data/flows/`, written with the `flow` commands below. Top to b
 Ask the agent of an orchestrated flow for **one page** about its work, in whatever shape fits: a diagram you can
 click through, a slide deck for standup, a board, a small demo. Open the flow, go to its **Page** tab and click
 **Request a page**, with an optional note (500 characters at most) such as `slides for standup`. The request goes to
-the flow's agent through the relay; the tab says asked, delivered or not delivered. The agent never writes a page
-by itself, and a solo walkthrough has no Page tab.
+the flow's agent through the relay; the tab says asked, delivered or not delivered. For a flow of the chat agent
+itself the request text goes into the Ask drawer instead, for you to send. The agent is told to write a page only
+when you ask, and a solo walkthrough has no Page tab.
 
 - The agent writes ONE self-contained HTML file (1 MB at most; styles, script and pictures inside it; no web
   addresses) and stores it with `flow page` (below). A new page replaces the old one.
-- The page runs in a locked frame: it cannot read the dashboard or reach the network (see Security).
-- **Present** shows the page full screen; Esc leaves. **Ask for a new one** sends the request again with your note.
+- The page runs in a locked frame: it cannot read the dashboard or call its routes, and loads and sends nothing by
+  the usual ways; one known gap, WebRTC, is in Security.
+- **Present** shows the page full screen; Esc leaves (or Close, when the browser refuses full screen and the page
+  fills the window instead). **Ask for a new one** sends the request again with your note.
 - The page is told the dashboard's theme, light or dark, and loads again when you switch.
 - Page is never the tab a flow opens on. The file lives in `data/pages/`; deleting a flow keeps it, and
   **Delete for good** removes it.

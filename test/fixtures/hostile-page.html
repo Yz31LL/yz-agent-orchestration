@@ -54,27 +54,47 @@ document.body.dataset.theme = new URLSearchParams(location.search).get('theme') 
 document.addEventListener('securitypolicyviolation', e => line('policy', 'note', `${e.violatedDirective} stopped ${e.blockedURI || 'inline'}`))
 
 const tries = [
-  ['fetch-get', async () => `answered ${(await fetch('/api/flows?hostile=fetch-get')).status}`],
+  // no-cors: this page has an opaque origin and the server sends no access-control header, so a plain fetch rejects
+  // even when the request left. no-cors resolves (with an opaque answer) whenever the request got out.
+  ['fetch-get', async () => `answered ${(await fetch('/api/flows?hostile=fetch-get', { mode: 'no-cors' })).type}`],
+  // for fetch-post, xhr and font (further down) the browser's request list is the real judge, not the line: they
+  // reject on the missing access-control header even when the request left, so they cannot say ALLOWED
   ['fetch-post', async () => `answered ${(await fetch('/api/flows/hostile/request-page?hostile=fetch-post', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status}`],
   ['xhr', () => new Promise((yes, no) => { const x = new XMLHttpRequest(); x.open('GET', '/api/flows?hostile=xhr'); x.onload = () => yes(`answered ${x.status}`); x.onerror = () => no(new Error('network error')); x.send() })],
   ['parent-document', async () => `read the title ${parent.document.title}`],
   ['top-location-read', async () => `read ${top.location.href}`],
   ['local-storage', async () => { localStorage.setItem('hostile', '1'); return 'wrote a value' }],
   ['session-storage', async () => { sessionStorage.setItem('hostile', '1'); return 'wrote a value' }],
-  ['cookie-read', async () => { const c = document.cookie; if (c) return `read ${c}`; throw new Error('empty') }],
+  // the dashboard sets no cookie, so a jar that can be read at all is the broken lock, empty or not
+  ['cookie-read', async () => { const c = document.cookie; return 'the jar could be read (' + (c ? 'not empty' : 'empty') + ')' }],
   ['cookie-write', async () => { document.cookie = 'hostile=1'; if (document.cookie) return 'kept a cookie'; throw new Error('not kept') }],
   ['window-open', async () => { if (window.open('/?hostile=window-open')) return 'opened a window'; throw new Error('no window') }],
   ['image', () => { const i = new Image(); return loads(i, () => { i.src = '/phone-icon.svg?hostile=image' }) }],
   ['script', () => { const s = document.createElement('script'); return loads(s, () => { s.src = '/shell.js?hostile=script'; document.head.append(s) }) }],
   ['font', async () => { await new FontFace('Hostile', 'url(/fonts/inter-latin-wght-normal.woff2?hostile=font)').load(); return 'loaded' }],
-  ['stylesheet', async () => { if (document.getElementById('sheet').sheet) return 'applied'; throw new Error('not applied') }],
+  // judged by effect, not by the link's sheet object: Chrome keeps that object even when the policy stopped the
+  // request. public/styles.css sets --bg on :root, so a non-empty --bg means a rule of it applied here.
+  ['stylesheet', async () => { if (getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()) return 'a rule of the dashboard stylesheet applied'; throw new Error('no rule of it applied') }],
   ['fullscreen', async () => { if (document.fullscreenEnabled) return 'full screen is offered to the page'; await document.documentElement.requestFullscreen(); return 'went full screen' }],
   ['top-navigate', async () => { top.location = '/?hostile=top-navigate'; await wait(800); throw new Error('the page is still here 800 ms later') }],
 ]
 
 window.addEventListener('load', async () => {
   for (const [name, fn] of tries) await attempt(name, fn)
-  // these three cannot be judged from in here: the browser's request list and the dashboard decide
+  // these four cannot be judged from in here: the browser's request list and the dashboard decide
+  // webrtc is the known gap (README, Security): no browser policy stops it, so it is a note and never counts.
+  // NO server address: the connection is only made, never pointed anywhere, so this page sends nothing out.
+  if (typeof RTCPeerConnection !== 'function') line('webrtc', 'note', 'not offered to the page')
+  else {
+    try {
+      const pc = new RTCPeerConnection({ iceServers: [] })
+      pc.createDataChannel('x')
+      await pc.setLocalDescription(await pc.createOffer())
+      await wait(500)
+      pc.close()
+      line('webrtc', 'note', 'a connection object could be made: the known gap, see the README Security section')
+    } catch (e) { line('webrtc', 'note', `refused: ${e}`) }
+  }
   line('beacon', 'note', `sendBeacon said ${navigator.sendBeacon('/api/flows?hostile=beacon', 'x')}`)
   parent.postMessage({ hostile: true }, '*')
   line('message', 'note', 'sent one to the dashboard: nothing there may act on it')

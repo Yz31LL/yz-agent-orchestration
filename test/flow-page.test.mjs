@@ -145,10 +145,23 @@ test('the hostile test page is a page the command would store, and every address
   const checked = P.checkPageFile(file)
   assert.equal(checked.error, undefined)
   assert.ok(checked.bytes < 20_000)
-  assert.ok(P.webAddresses(checked.text).length > 0) // it names another site on purpose: the command warns and still stores it
-  for (const name of ['fetch-get', 'fetch-post', 'xhr', 'parent-document', 'top-location-read', 'local-storage', 'cookie-read', 'window-open', 'image', 'script', 'font', 'stylesheet', 'fullscreen', 'top-navigate', 'form-post']) {
+  // it names another site on purpose, and only that one: the command warns and still stores it
+  assert.deepEqual(P.webAddresses(checked.text), ['http://127.0.0.1:1/?hostile=leave-site'])
+  for (const name of ['fetch-get', 'fetch-post', 'xhr', 'parent-document', 'top-location-read', 'local-storage', 'session-storage', 'cookie-read', 'cookie-write', 'window-open', 'image', 'script', 'font', 'stylesheet', 'webrtc', 'fullscreen', 'top-navigate', 'form-post']) {
     assert.ok(checked.text.includes(`'${name}'`), `the page has no try named ${name}`)
   }
+  const tryLine = name => checked.text.split(/\r?\n/).find(l => l.trimStart().startsWith(`['${name}',`)) ?? ''
+  // with an opaque origin and no access-control header a cors fetch rejects even when the request left: no-cors lets it say ALLOWED
+  assert.match(tryLine('fetch-get'), /mode: 'no-cors'/)
+  // the policy can stop the request while .sheet is still an object (Chrome 159): judge by a rule of the sheet taking effect
+  assert.match(tryLine('stylesheet'), /getPropertyValue\('--bg'\)/)
+  assert.equal(tryLine('stylesheet').includes('.sheet'), false, 'the stylesheet try still judges by .sheet')
+  // webrtc is the known gap: a note that never counts, and the fixture sends nothing anywhere
+  assert.equal(/stun:|turn:/.test(checked.text), false, 'the page names a stun or turn server')
+  assert.equal(tryLine('webrtc'), '', 'webrtc runs through attempt, so it could count toward the verdict')
+  const rtc = [...checked.text.matchAll(/line\('webrtc', '([^']*)'/g)].map(m => m[1])
+  assert.ok(rtc.length >= 1, 'the page writes no webrtc line')
+  for (const r of rtc) assert.equal(r, 'note')
   // a dashboard address without the mark could not be told apart from the dashboard's own requests
   const asked = [...checked.text.matchAll(/['"(](\/(?:api|fonts|[a-z-]+\.(?:js|css|svg))[^'")]*)['")]/g)].map(m => m[1])
   assert.ok(asked.length >= 8)
