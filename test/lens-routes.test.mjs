@@ -202,4 +202,5 @@ test('the server builds the route, answers it, starts it, and hands the phone it
   assert.match(round, /new Set\(trees\.map\(w => path\.basename\(w\.path\)\)\)/)
   assert.doesNotMatch(round, /new Set\(\)/)
   assert.doesNotMatch(round.match(/scan: .*/)?.[0] ?? '', /listWorktrees/) // never once per scan
+  assert.ok(src.slice(src.indexOf('startPhone({')).split('\n')[0].includes('projects: () => allProjectsRoute.snapshot()')) // the phone gets the kept round
 })

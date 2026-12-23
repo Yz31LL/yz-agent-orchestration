@@ -6,6 +6,7 @@
 //             today's finished count. Built from human-routes.mjs humanGet and completed-routes.mjs outputsGet.
 //   orchestration, flow   read: the pipeline's boxes with the agents' states, the flows standing at each, the alerts
 //             and the open pull requests; one flow's sheet (phone-orchestration.mjs). Nothing written.
+//   projects  read: every project on the PC at once, trimmed (phone-projects.mjs). Nothing written.
 //   answer    answer ONE open question: flows.mjs applyAnswer, then relay.queue, exactly as the desktop's
 //             POST /api/flows/<id>/answer does. STRICTER than the desktop: an ask that already has an answer is
 //             refused (the phone never changes or reopens an answer), and so is a flow that is not open or blocked.
@@ -33,9 +34,10 @@ import { handTickRoute, humanGet } from './human-routes.mjs'
 import { pipelineGraph } from './pipeline.mjs'
 import { phoneCost } from './phone-cost.mjs'
 import { makeOrchestration } from './phone-orchestration.mjs'
+import { phoneProjects } from './phone-projects.mjs'
 import { TALK_MAX } from './phone-talk.mjs'
 
-export const ACTIONS = Object.freeze(['summary', 'orchestration', 'flow', 'pr', 'answer', 'tick', 'complete', 'talk', 'talkSend'])
+export const ACTIONS = Object.freeze(['summary', 'orchestration', 'projects', 'flow', 'pr', 'answer', 'tick', 'complete', 'talk', 'talkSend'])
 const SLUG = /^[a-z0-9-]{1,80}$/
 const NODE = /^[A-Za-z0-9_-]{1,40}$/
 const STORY_LINES = 8
@@ -71,7 +73,7 @@ export const AGENTS_WAIT_MS = 3000
 /** No reader given: every pull request is not on the list. */
 const NO_READER = { read: async () => no(404, 'That pull request is not on the list.') }
 
-export function makePhoneActions({ relay, talk, getStatus, alerts = async () => null, prs = () => [], prReader = NO_READER, config = CONFIG, now = Date.now, agentsWaitMs = AGENTS_WAIT_MS, cost = phoneCost }) {
+export function makePhoneActions({ relay, talk, getStatus, alerts = async () => null, prs = () => [], projects = () => null, prReader = NO_READER, config = CONFIG, now = Date.now, agentsWaitMs = AGENTS_WAIT_MS, cost = phoneCost }) {
   const orch = makeOrchestration({ getStatus, alerts, prs, config, now, agentsWaitMs })
   // the agents themselves are on the Agents tab (orchestration): the summary no longer waits for the status build
   async function summary() {
@@ -153,5 +155,15 @@ export function makePhoneActions({ relay, talk, getStatus, alerts = async () => 
   const talkGet = async () => ok({ ...(await talk.threadWithReplies()), cost: cost() })
   const talkSend = async (b, ctx = {}) => talk.send(isObject(b) ? b.text : undefined, ctx.session || '')
 
-  return { summary, orchestration: () => orch.orchestration(), flow: b => orch.flow(b), pr: b => prReader.read(b), answer, tick, complete, talk: talkGet, talkSend }
+  // every project at once (phone-projects.mjs): the PC's kept round, trimmed; a provider that is missing or throws is an empty tab
+  const projectsGet = async () => {
+    let answer = null
+    try {
+      answer = projects()
+    } catch {
+      answer = null
+    }
+    return ok(phoneProjects(answer))
+  }
+  return { summary, orchestration: () => orch.orchestration(), projects: projectsGet, flow: b => orch.flow(b), pr: b => prReader.read(b), answer, tick, complete, talk: talkGet, talkSend }
 }
