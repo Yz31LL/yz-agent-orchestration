@@ -39,8 +39,8 @@ beforeEach(() => {
   fs.mkdirSync(F.FLOWS_DIR, { recursive: true })
 })
 
-test('the allowlist is exactly: read the summary, the orchestration, a flow sheet and a pull request, answer, tick, complete, and talk to the coordinator', () => {
-  assert.deepEqual([...ACTIONS].sort(), ['answer', 'complete', 'flow', 'orchestration', 'pr', 'projects', 'summary', 'talk', 'talkSend', 'tick'])
+test('the allowlist is exactly: read the summary, the orchestration, the projects, one project, an agent steps, a flow sheet and a pull request, answer, tick, complete, and talk to the coordinator', () => {
+  assert.deepEqual([...ACTIONS].sort(), ['answer', 'complete', 'flow', 'orchestration', 'pr', 'project', 'projects', 'steps', 'summary', 'talk', 'talkSend', 'tick'])
   assert.deepEqual(Object.keys(actions()).sort(), [...ACTIONS].sort())
 })
 

@@ -33,7 +33,7 @@ let own
 let base
 
 const recorder = name => async b => (calls.push([name, b]), { status: 200, body: { ok: true, action: name } })
-const actions = { summary: recorder('summary'), orchestration: recorder('orchestration'), flow: recorder('flow'), answer: recorder('answer'), tick: recorder('tick'), complete: recorder('complete'), talk: recorder('talk'), talkSend: recorder('talkSend'), pr: recorder('pr') }
+const actions = { summary: recorder('summary'), orchestration: recorder('orchestration'), flow: recorder('flow'), answer: recorder('answer'), tick: recorder('tick'), complete: recorder('complete'), talk: recorder('talk'), talkSend: recorder('talkSend'), pr: recorder('pr'), project: recorder('project'), steps: recorder('steps') }
 const LIMITS = { session: { max: 40, ms: 60_000 }, address: { max: 400, ms: 60_000 }, login: { max: 30, ms: 60_000 } }
 
 function handler(extra = {}) {
@@ -383,8 +383,27 @@ test('the orchestration and a flow sheet are GET only, behind the session, and a
   assert.deepEqual(calls, [['orchestration', {}], ['flow', { id: 'login-page' }], ['flow', { id: null }]], 'only the first id, as given: the action checks it')
 })
 
-test('the API table is exactly the ten actions (the pull request read among them) and the one setting', () => {
-  assert.deepEqual(Object.keys(P.API).sort(), ['GET /phone/api/flow', 'GET /phone/api/orchestration', 'GET /phone/api/pr', 'GET /phone/api/projects', 'GET /phone/api/summary', 'GET /phone/api/talk', 'POST /phone/api/answer', 'POST /phone/api/complete', 'POST /phone/api/prefs', 'POST /phone/api/talk', 'POST /phone/api/tick'])
+test('the API table is exactly the twelve actions (the pull request read and the look inside a project among them) and the one setting', () => {
+  assert.deepEqual(Object.keys(P.API).sort(), ['GET /phone/api/flow', 'GET /phone/api/orchestration', 'GET /phone/api/pr', 'GET /phone/api/project', 'GET /phone/api/projects', 'GET /phone/api/steps', 'GET /phone/api/summary', 'GET /phone/api/talk', 'POST /phone/api/answer', 'POST /phone/api/complete', 'POST /phone/api/prefs', 'POST /phone/api/talk', 'POST /phone/api/tick'])
+})
+
+test('one project and an agent steps are GET only, behind the session, and pass on only their own keys; no raw line is served', async () => {
+  for (const p of ['/phone/api/project?id=flinki-v2', '/phone/api/steps?project=flinki-v2&session=s1']) {
+    const r = await request('GET', p)
+    assert.equal(r.status, 401, `${p} without a session`)
+    assert.equal(r.headers['cache-control'], 'no-store')
+  }
+  const user = await signIn()
+  for (const p of ['/phone/api/project', '/phone/api/steps']) assert.equal((await write(p, { id: 'x' }, asUser(user))).status, 404, `POST ${p}`)
+  // ⚠️ the raw line behind a step is read on the PC only: the phone listener has no such address, in any spelling
+  for (const p of ['/phone/api/raw', '/phone/api/raw?project=flinki-v2&session=s1&seq=1', '/phone/api/lens/flinki-v2/raw', '/api/lens/flinki-v2/raw?session=s1&seq=1', '/api/lens/flinki-v2/steps?session=s1', '/api/lens/flinki-v2/flows']) {
+    assert.equal((await request('GET', p, { headers: asUser(user) })).status, 404, `GET ${p}`)
+  }
+  assert.deepEqual(calls, [])
+  await request('GET', '/phone/api/project?id=flinki-v2&id=other&path=x', { headers: { cookie: user.cookie } })
+  await request('GET', '/phone/api/steps?project=flinki-v2&session=s1&since=12&before=3&seq=4&project=other', { headers: { cookie: user.cookie } })
+  await request('GET', '/phone/api/steps', { headers: { cookie: user.cookie } })
+  assert.deepEqual(calls, [['project', { id: 'flinki-v2' }], ['steps', { project: 'flinki-v2', session: 's1', since: '12' }], ['steps', { project: null, session: null, since: null }]], 'the first value of each key, as given: the action checks it')
 })
 
 // ═══ reading a pull request, and the one setting ═══
