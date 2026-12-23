@@ -355,7 +355,10 @@ function noteFeed(rec, feed) {
     }
     return
   }
-  if (rec.type !== 'user' || rec.isMeta) return
+  // isCompactSummary: the summary the harness writes when a long session runs out of room. It is stored as a `user`
+  // record, but nobody typed it, and it names every old ticket: read as a request it put all later work on the first
+  // ticket it named (flow-keys.mjs keyEvents). script-session.mjs leaves it out the same way.
+  if (rec.type !== 'user' || rec.isMeta || rec.isCompactSummary) return
   const userText = raw => {
     const { found, rest } = takePeerMessages(raw)
     pushIncoming(feed, t, found)

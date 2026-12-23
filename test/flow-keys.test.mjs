@@ -3,6 +3,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 const { useTicketPrefixes } = await import('../transcripts.mjs')
 const K = await import('../flow-keys.mjs')
@@ -94,4 +97,26 @@ test('no worktrees is no lookups, not an error', () => {
   const k = K.treeKeys([])
   assert.equal(k.keyOfId('FLIN-1'), 'FLIN-1')
   assert.deepEqual(k.idsOfTree('flin-4-tree'), ['FLIN-4'])
+})
+
+test('a ticket named only in a summary of the earlier conversation does not name the task of what follows', async () => {
+  // Regression (2026-12-22): after a long session was summarised, every later request landed on the first ticket the
+  // summary named. Read through the real transcript scan: the summary is a `user` record that nobody typed.
+  const { scanTranscript } = await import('../transcripts.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-keys-test-'))
+  try {
+    const file = path.join(dir, 's.jsonl')
+    const rec = (type, content, extra = {}) => JSON.stringify({ type, timestamp: t(), message: { content }, ...extra })
+    const lines = [
+      rec('user', 'pull main and restart the dashboard'),
+      rec('user', 'This session is being continued from a previous conversation. FLIN-274 and FLIN-275 were delivered.', { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+      rec('assistant', [{ type: 'tool_use', id: 'toolu_1', name: 'Edit', input: { file_path: 'src/a.js', old_string: 'a', new_string: 'b' } }]),
+    ]
+    fs.writeFileSync(file, lines.join('\n') + '\n')
+    const { feed } = await scanTranscript(file, '', null)
+    assert.deepEqual(feed.events.map(e => e.kind), ['user', 'tool'])
+    assert.deepEqual(K.keyEvents(feed.events, ctx), ['none', 'none'])
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
