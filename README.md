@@ -1055,9 +1055,13 @@ steps are not shown, and once **Load earlier** has reached the oldest step kept,
 `This step can no longer be read.` when you press Show raw. **The list can start again.** When the dashboard's
 server restarts, or a session file is read afresh because it got shorter, the steps are numbered anew; when more
 steps changed between two reads than one page of 200 holds, some would be missing. In each case the agent's page
-(and the phone's) empties its list and reads the newest steps again, so it never shows a gap or mixes two
-numberings. Show raw on a step drawn before that says `This step can no longer be read.`: the PC checks that the
-page's numbers are still its own before it reads a line. A card's latest line now reads like a step
+(and the phone's) empties its list and reads the newest steps again at its next read, so a gap or two mixed
+numberings do not stay on the page. Two narrow cases can show one for a moment: **Load earlier** pressed in the
+seconds between a restart and the page's next read puts steps of the new numbering above the old ones until that
+read (at most 5 seconds), and on the phone, after such a burst, one or two of the oldest lines shown can have
+steps missing between them and the rest. Show raw on a step drawn before the numbering changed says
+`This step can no longer be read.`: the PC checks that the page's numbers are still its own before it reads a
+line, so it never shows another step's line. A card's latest line now reads like a step
 (`Ran: npm test`). The steps are read with the worktree names of the watched project's repository, so when that
 folder is not a git repository, or git cannot list its worktrees at that moment, every agent's page says
 `The steps cannot be read right now.` An agent named on a flow links to its steps only when a live session of that
