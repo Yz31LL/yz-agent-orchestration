@@ -52,12 +52,13 @@ test('the old addresses #/script and #/brainstorming still land on the same page
   assert.equal(r('#/scripts').redirect, '#/', 'only the exact old address')
 })
 
-test('the rail links to Generators in the Work group, after Tickets, with its own icon, and the shell opens ScriptPage in #scriptView', () => {
+test('Generators leads the Tools and history group (in More), with its own icon, and the shell opens ScriptPage in #scriptView', () => {
   const shell = read('shell.js')
   const rail = { window: {} }
   for (const f of ['rail-groups.js', 'shell.js']) vm.runInNewContext(read(f), rail)
-  const work = rail.window.RailGroups.groups().find(g => g.id === 'work').entries
-  assert.equal(work.findIndex(e => e.view === 'script'), work.findIndex(e => e.view === 'tickets') + 1, 'right after Tickets')
+  const tools = rail.window.RailGroups.groups().find(g => g.id === 'tools').entries
+  assert.equal(tools[0].view, 'script', 'first in its group')
+  assert.ok(!rail.window.RailGroups.rail().includes('script'), 'in More, not on the rail')
   const gen = rail.window.RailGroups.linkFor('script')
   assert.equal(gen.href, '#/generators')
   assert.equal(gen.label, 'Generators')

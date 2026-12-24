@@ -1,7 +1,8 @@
-// Tests for the grouped rail (public/rail-groups.js): ONE definition decides which page sits in which group and in
+// Tests for the rail's pages (public/rail-groups.js): ONE definition decides which page sits in which group and in
 // what order, and a feature adds its link by name through RailGroups.add, never by appending HTML to the end of the
 // rail. The shell (public/shell.js) registers the links of the later features (the bank, Routing, Lessons, Learn, Evaluation)
-// through it and draws the rail from it. Browser scripts in a vm with a bare window: only the pure halves run.
+// through it. Since 2026-12-24 the rail itself shows only six pages (RailGroups.rail) and a More button; every other
+// page is in More, in its group. Browser scripts in a vm with a bare window: only the pure halves run.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -35,18 +36,48 @@ const entry = (view, label = view) => ({ view, href: `#/${view}`, label, icon: '
 
 // ═══ the groups ═══
 
-test('the rail has four groups in order, Work, Agents, Quality and History, each page in its place', () => {
+test('the pages are in four groups in order, Work, Agents, Quality and Tools and history, each page in its place', () => {
   const { R, warnings } = withShell()
   const groups = plain(R.groups())
-  assert.deepEqual(groups.map(g => g.id), ['work', 'agents', 'quality', 'history'])
-  assert.deepEqual(groups.map(g => g.label), ['Work', 'Agents', 'Quality', 'History'])
+  assert.deepEqual(groups.map(g => g.id), ['work', 'agents', 'quality', 'tools'])
+  assert.deepEqual(groups.map(g => g.label), ['Work', 'Agents', 'Quality', 'Tools and history'])
   assert.deepEqual(groups.map(views), [
-    ['home', 'projects', 'flows', 'tickets', 'script'],
+    ['home', 'projects', 'flows', 'tickets'],
     ['agents', 'subagents', 'bank', 'routing', 'health'],
     ['qa', 'lessons', 'learn', 'evaluation', 'suggestions'],
-    ['timeline', 'archive', 'glossary'],
+    ['script', 'timeline', 'archive', 'glossary'],
   ])
   assert.deepEqual(warnings, [], 'the shell registers its links without a warning')
+})
+
+// ═══ the six pages on the rail itself ═══
+
+test('the rail shows six pages: Home, All projects, Flows, Tickets, Agents and QA, in the order of the groups', () => {
+  const { R } = withShell()
+  assert.deepEqual(plain(R.rail()), ['home', 'projects', 'flows', 'tickets', 'agents', 'qa'])
+  const inGroupOrder = R.groups().flatMap(g => g.entries.map(e => e.view)).filter(v => R.rail().includes(v))
+  assert.deepEqual(plain(R.rail()), plain(inGroupOrder), 'the same order as the palette and the Tab order')
+  for (const v of R.rail()) assert.ok(R.linkFor(v), v)
+  assert.ok(R.rail().length <= 6, 'a seventh page goes into More, never onto the rail')
+})
+
+test('rail() leaves out a page nobody registered, and hands out a copy', () => {
+  const { R } = bare() // without the shell, All projects has no link yet
+  assert.deepEqual(plain(R.rail()), ['home', 'flows', 'tickets', 'agents', 'qa'])
+  R.rail().length = 0
+  assert.equal(R.rail().length, 5)
+})
+
+test('pagesHtml: the rail links in a row, no group and no heading, only the current page marked', () => {
+  const { R } = withShell()
+  const html = R.pagesHtml(R.rail(), 'tickets')
+  assert.deepEqual([...html.matchAll(/<a class="rail-item" href="[^"]+" data-view="([a-z]+)"/g)].map(m => m[1]), plain(R.rail()))
+  assert.doesNotMatch(html, /rail-group|<h2/)
+  assert.equal((html.match(/aria-current="page"/g) || []).length, 1)
+  assert.match(html, /data-view="tickets" title="Tickets" aria-current="page"/)
+  assert.doesNotMatch(R.pagesHtml(R.rail()), /aria-current/)
+  assert.equal(R.pagesHtml(['nope', 7, null]), '', 'a view with no link draws nothing')
+  assert.equal(R.pagesHtml(undefined), '')
 })
 
 test('every page keeps its address, its name and an icon', () => {
@@ -100,7 +131,7 @@ test('groups() hands out copies: changing one never changes the rail', () => {
 test('add places a link right after the named one, inside the named group', () => {
   const { R, warnings } = bare()
   assert.equal(R.add('work', entry('drafts', 'Drafts'), { after: 'flows' }), true)
-  assert.deepEqual(plain(views(R.groups()[0])), ['home', 'flows', 'drafts', 'tickets', 'script'])
+  assert.deepEqual(plain(views(R.groups()[0])), ['home', 'flows', 'drafts', 'tickets'])
   assert.deepEqual(warnings, [])
 })
 
@@ -125,7 +156,7 @@ test('add into an unknown group puts the link in a final More group, with one co
 
 test('add after a link that is not in the group puts it at the end of the group, with one warning', () => {
   const { R, warnings } = bare()
-  R.add('history', entry('notes', 'Notes'), { after: 'nope' })
+  R.add('tools', entry('notes', 'Notes'), { after: 'nope' })
   assert.equal(views(R.groups()[3]).at(-1), 'notes')
   assert.equal(warnings.length, 1)
 })
@@ -157,7 +188,7 @@ test('navHtml: each group is a labelled group with a heading, and the links foll
   const { R } = withShell()
   const html = R.navHtml(R.groups())
   const heads = [...html.matchAll(/<div class="rail-group" role="group" aria-labelledby="(rg-[a-z]+)">\s*<div class="rail-group-head"><h2 class="rail-group-label" id="([^"]+)">([^<]+)<\/h2><\/div>/g)]
-  assert.deepEqual(heads.map(m => m[3]), ['Work', 'Agents', 'Quality', 'History'])
+  assert.deepEqual(heads.map(m => m[3]), ['Work', 'Agents', 'Quality', 'Tools and history'])
   for (const m of heads) assert.equal(m[1], m[2], 'the group is labelled by its own heading')
   const order = [...html.matchAll(/<a class="rail-item" href="[^"]+" data-view="([a-z]+)"/g)].map(m => m[1])
   assert.deepEqual(order, plain(R.groups().flatMap(g => g.entries.map(e => e.view))))
@@ -184,9 +215,10 @@ test('linkHtml draws one rail link: the icon in its box, the label beside it', (
 
 // ═══ the shell draws the rail from it ═══
 
-test('the shell draws the rail from RailGroups and appends no link of its own', () => {
+test('the shell draws the rail from RailGroups (its six pages, then More) and appends no link of its own', () => {
   const shell = read('shell.js')
-  assert.match(shell, /<nav class="rail-nav" aria-label="Pages">\$\{R\.navHtml\(R\.groups\(\)\)\}<\/nav>/)
+  assert.match(shell, /<nav class="rail-nav" aria-label="Pages">\$\{R\.pagesHtml\(R\.rail\(\)\)\}\s*<button type="button" class="rail-item rail-more-btn" id="railMore"[^>]*>[^\n]*<\/button>\s*<\/nav>/)
+  assert.doesNotMatch(shell, /R\.navHtml\(R\.groups\(\)\)/, 'the groups are drawn in More, not on the rail')
   assert.doesNotMatch(shell, /insertAdjacentHTML/, 'nothing is appended to the rail after it is drawn')
   for (const [view, group, after] of [['projects', 'work', 'home'], ['bank', 'agents', 'subagents'], ['routing', 'agents', 'bank'], ['lessons', 'quality', 'qa'], ['learn', 'quality', 'lessons'], ['evaluation', 'quality', 'learn']]) {
     assert.match(shell, new RegExp(`RailGroups\\?\\.add\\('${group}', \\{ view: '${view}'[^\\n]*\\{ after: '${after}' \\}\\)`), view)
@@ -205,13 +237,15 @@ test('the active page is lit by its one rail link, and a lit link scrolls into t
   assert.match(shell, /scrollIntoView\?\.\(\{ block: 'nearest' \}\)/)
 })
 
-test('the bottom block: Ask, Alerts, Spend, the Phone on slot, Settings, Theme, in that order', () => {
+test('the bottom block: Ask, Alerts, Spend, the Phone on slot, Settings, in that order; Theme is on the Settings page', () => {
   const shell = read('shell.js')
   const bottom = shell.slice(shell.indexOf('<div class="rail-bottom">'))
   const at = s => bottom.indexOf(s)
-  const order = ['id="railAsk"', 'id="railAlerts"', 'id="railSpend"', 'id="railPhone"', "R.linkHtml(R.linkFor('settings'))", 'id="themeToggle"']
+  const order = ['id="railAsk"', 'id="railAlerts"', 'id="railSpend"', 'id="railPhone"', "R.linkHtml(R.linkFor('settings'))"]
   for (const s of order) assert.ok(at(s) > 0, s)
   for (let i = 1; i < order.length; i++) assert.ok(at(order[i - 1]) < at(order[i]), `${order[i - 1]} before ${order[i]}`)
+  assert.doesNotMatch(shell, /themeToggle|theme-sun|theme-moon/, 'no theme button on the rail')
+  assert.ok(at('id="railMore"') < 0, 'More sits with the pages, not in the bottom block')
 })
 
 test('the Phone on badge fills its own slot in the bottom block; it never appends to the page links', () => {
@@ -255,7 +289,7 @@ function rule(css, sel) {
   return body.slice(body.indexOf('{') + 1, body.indexOf('}'))
 }
 
-test('on a short window only the groups scroll, inside the rail; the bottom block stays and nothing scrolls sideways', () => {
+test('on a short window only the page links scroll, inside the rail; the bottom block stays and nothing scrolls sideways', () => {
   const nav = rule(SHELL_CSS, '.rail-nav')
   assert.match(nav, /flex:\s*1 1 auto/)
   assert.match(nav, /min-height:\s*0/)
@@ -265,21 +299,29 @@ test('on a short window only the groups scroll, inside the rail; the bottom bloc
   assert.match(rule(SHELL_CSS, '.rail-top'), /flex:\s*none/)
 })
 
-test('a group head: a thin line in the theme colour, and a small muted label that shows only while the rail is open', () => {
-  assert.match(rule(SHELL_CSS, '.rail-group-head::before'), /border-top:\s*1px solid var\(--line\)/)
-  const label = rule(SHELL_CSS, '.rail-group-label')
+test('the rail has no groups of its own any more: the group heads are styled with More, where they are drawn', () => {
+  assert.doesNotMatch(SHELL_CSS, /\.rail-group/, 'shell.css no longer styles a group')
+  assert.doesNotMatch(SHELL_CSS, /theme-sun|theme-moon|theme-dot|#themeToggle/, 'nor a theme button')
+  const more = read('rail-more.css').replace(/\r\n/g, '\n')
+  assert.match(rule(more, '.rail-group-head::before'), /border-top:\s*1px solid var\(--line\)/)
+  const label = rule(more, '.rail-group-label')
   assert.match(label, /font-size:\s*11px/)
   assert.match(label, /color:\s*var\(--faint\)/)
-  // the rail's own colour (--rail since 2026-12-01), so the name still cuts its hairline cleanly on the rail
-  assert.match(label, /background:\s*var\(--rail\)/)
-  assert.match(label, /opacity:\s*0/)
-  assert.match(SHELL_CSS, /#rail\.open \.rail-group-label, #rail:has\(:focus-visible\) \.rail-group-label, \.rail-pinned #rail \.rail-group-label \{ opacity: 1; \}/)
-  assert.doesNotMatch(SHELL_CSS.slice(SHELL_CSS.indexOf('.rail-group'), SHELL_CSS.indexOf('#railPhone')), /#[0-9a-f]{3,6}\b/i, 'tokens only, so dark mode follows')
+  assert.doesNotMatch(label, /opacity:\s*0/, 'a group name in More always shows')
 })
 
-test('the label fade stands down under reduced motion, and the phone bar keeps one row without heads or a second Home', () => {
-  assert.match(media(SHELL_CSS, '(prefers-reduced-motion: reduce)'), /\.rail-group-label \{ transition: none; \}|\.rail-group-label\s*\{[^}]*transition:\s*none/)
+// Found in the browser, 2026-12-24: once the groups were gone the links were direct children of the scrolling
+// column, and on a 480 px high window they were squashed to 34 px instead of scrolling.
+test('a rail row keeps its height: on a very short window the links scroll, they are not squashed', () => {
+  const item = rule(SHELL_CSS, '.rail-item')
+  assert.match(item, /flex:\s*none/)
+  assert.match(item, /height:\s*36px/)
+  // the phone bar gives each entry an equal share instead, later in the file at the same weight
+  assert.match(media(SHELL_CSS, '(max-width: 720px)'), /\.rail-item, #railAlerts, #railAlerts \.nt-bell \{ flex: 1 1 0;/)
+})
+
+test('the phone bar keeps one row without a second Home', () => {
   const phone = media(SHELL_CSS, '(max-width: 720px)')
-  assert.match(phone, /\.rail-top, \.rail-nav, \.rail-bottom, \.rail-group \{ display: contents; \}/)
-  assert.match(phone, /\.rail-group-head, \.rail-bottom::before, \.rail-brand \{ display: none; \}/)
+  assert.match(phone, /\.rail-top, \.rail-nav, \.rail-bottom \{ display: contents; \}/)
+  assert.match(phone, /\.rail-bottom::before, \.rail-brand \{ display: none; \}/)
 })

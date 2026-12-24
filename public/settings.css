@@ -1,4 +1,4 @@
-/* The Settings page (settings-page.js): two calm cards, Sending and Your setup.
+/* The Settings page (settings-page.js): three calm cards, Appearance, Sending and Your setup.
    Tokens only, so dark mode follows; one accent for the switch and the primary button. */
 
 .set-page { display: grid; gap: 20px; max-width: 760px; }
@@ -42,3 +42,9 @@
 @media (prefers-reduced-motion: reduce) {
   .set-track, .set-track::after { transition: none; }
 }
+
+/* Appearance: the theme's three choices, one pressed (theme.js sets it on a click) */
+.set-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.set-seg-btn { padding: 4px 14px; border: 1px solid transparent; border-radius: calc(var(--radius) - 2px); background: none; font: inherit; font-size: 13px; font-weight: 550; color: var(--muted); cursor: pointer; }
+.set-seg-btn:hover { color: var(--ink); }
+.set-seg-btn[aria-pressed="true"] { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }

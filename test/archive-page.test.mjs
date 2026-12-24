@@ -98,8 +98,8 @@ test('reached like the other pages: a rail link, #/archive with an optional ?q=,
   const shell = read('shell.js')
   const rail = { window: {} }
   for (const f of ['rail-groups.js', 'shell.js']) vm.runInNewContext(read(f), rail)
-  const history = rail.window.RailGroups.groups().find(g => g.id === 'history')
-  assert.equal(history.entries.find(e => e.view === 'archive')?.href, '#/archive', 'a rail link in the History group')
+  const tools = rail.window.RailGroups.groups().find(g => g.id === 'tools')
+  assert.equal(tools.entries.find(e => e.view === 'archive')?.href, '#/archive', 'a link in the Tools and history group (in More)')
   assert.equal(rail.window.RailGroups.linkFor('archive').label, 'Flow archive')
   assert.match(shell, /archive: 'archiveView'/)
   assert.match(shell, /archive: 'ArchivePage'/)

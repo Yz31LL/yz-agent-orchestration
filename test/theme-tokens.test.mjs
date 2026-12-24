@@ -143,7 +143,6 @@ test('the rail takes the design rail colour in both themes', () => {
   assert.equal(dark['--rail'].toLowerCase(), '#111114')
   const shell = fs.readFileSync(path.join(HERE, '..', 'public', 'shell.css'), 'utf8')
   assert.match(shell, /#rail \{[^}]*background: var\(--rail\);/)
-  // what sits ON the rail and cuts out against it follows: a group name cutting its hairline, the ring round Ask's dot
-  assert.match(shell, /\.rail-group-label \{[^}]*background: var\(--rail\);/)
+  // what sits ON the rail and cuts out against it follows: the ring round Ask's dot (the group names are in More now)
   assert.match(shell, /#railAsk \.rail-icon::after \{[^}]*box-shadow: 0 0 0 2px var\(--rail\);/)
 })

@@ -1,20 +1,18 @@
 // Light, dark, or match the system. Loaded in <head> without defer, so the
 // theme is on <html data-theme> before the first paint and the page never
-// flashes the wrong colours. Then it wires the ONE rail button (#themeToggle,
-// drawn by shell.js): it shows a sun in dark mode and a moon in light mode
-// (shell.css picks the icon from data-theme), a small dot under it while the
-// page follows the system, and each click moves one step along
-// light → dark → system. The choice is remembered under the `theme` key
+// flashes the wrong colours. The choice is remembered under the `theme` key
 // (`light`, `dark`, absent = system); "system" follows the OS live.
+//
+// The choice is made on the Settings page: three buttons, Light, Dark and
+// System, each marked data-theme-choice (settings-page.js draws them). A click
+// on one sets it, and the button of the current choice is aria-pressed. The
+// Ctrl K palette sets it too (Theme.set). ⚠️ The rail's one theme button is
+// gone (2026-12-24: the rail keeps only what is used every day).
 ;(() => {
   const KEY = 'theme'
   const ORDER = ['light', 'dark', 'system']
-  const NAME = { light: 'Light', dark: 'Dark', system: 'System' }
   const root = document.documentElement
   const media = window.matchMedia('(prefers-color-scheme: dark)')
-
-  /** Pure: the choice one click moves to. Anything unknown starts the cycle at light. */
-  const next = c => ORDER[(ORDER.indexOf(c) + 1) % ORDER.length]
 
   const read = () => {
     try {
@@ -26,14 +24,14 @@
   }
   let choice = read()
 
+  /** Mark the button of the current choice, where the Settings page has drawn them. */
+  const paint = () => {
+    for (const b of document.querySelectorAll('[data-theme-choice]')) b.setAttribute('aria-pressed', String(b.dataset.themeChoice === choice))
+  }
+
   const apply = () => {
     root.dataset.theme = choice === 'dark' || (choice === 'system' && media.matches) ? 'dark' : 'light'
-    const btn = document.getElementById('themeToggle')
-    if (!btn) return
-    btn.dataset.choice = choice
-    const label = `Theme: ${NAME[choice]}${choice === 'system' ? ` (${root.dataset.theme})` : ''}. Click for ${NAME[next(choice)]}.`
-    btn.title = label
-    btn.setAttribute('aria-label', label)
+    paint()
   }
 
   const set = c => {
@@ -53,10 +51,11 @@
   media.addEventListener?.('change', () => choice === 'system' && apply())
   document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('click', e => {
-      if (e.target.closest?.('#themeToggle')) set(next(choice))
+      const b = e.target?.closest?.('[data-theme-choice]')
+      if (b) set(b.dataset.themeChoice) // an unknown choice is refused by set
     })
     apply()
   })
 
-  window.Theme = { set, get: () => choice, next }
+  window.Theme = { set, get: () => choice }
 })()

@@ -56,7 +56,7 @@ test('regression: every page the shell routes is in the empty list, in the rail 
   assert.deepEqual(plain(shown.map(i => i.hint)), plain(want.map(e => e.href)), 'every rail link, in the rail order')
   for (const view of Shell.views.filter(v => v !== 'agent')) assert.ok(shown.some(i => i.hint === RailGroups.linkFor(view).href), `${view} is in the palette`)
   for (const label of ['Learn', 'Lessons', 'Routing', 'Orchestration bank', 'Flow archive', 'Settings']) assert.ok(shown.some(i => i.label === label), label)
-  assert.deepEqual(plain([...new Set(shown.map(i => i.group))]), ['Work', 'Agents', 'Quality', 'History', 'Settings and actions'])
+  assert.deepEqual(plain([...new Set(shown.map(i => i.group))]), ['Work', 'Agents', 'Quality', 'Tools and history', 'Settings and actions'])
 })
 
 test('listHtml: the empty list has a label above each group; a typed list has none', () => {
@@ -64,7 +64,7 @@ test('listHtml: the empty list has a label above each group; a typed list has no
   const shown = P.search('', P.gather({}))
   const html = P.listHtml(shown, 0, true)
   const heads = [...html.matchAll(/<div class="pl-group" id="pl-g-(\d+)">([^<]+)<\/div>/g)].map(m => m[2])
-  assert.deepEqual(heads, ['Work', 'Agents', 'Quality', 'History', 'Settings and actions'])
+  assert.deepEqual(heads, ['Work', 'Agents', 'Quality', 'Tools and history', 'Settings and actions'])
   // every option keeps its place in the one list, so Up, Down and Enter still count through all of them
   const ids = [...html.matchAll(/id="pl-o-(\d+)"/g)].map(m => Number(m[1]))
   assert.deepEqual(ids, plain(shown.map((_, i) => i)))
@@ -89,7 +89,7 @@ test('searching with no flows or tickets loaded does not throw and returns pages
   const items = P.gather({}) // no FlowsView, FactoryView, App, Theme or document at all
   const kinds = [...new Set(items.map(i => i.kind))]
   assert.deepEqual(kinds, ['page', 'action'])
-  assert.deepEqual(labels(P.search('', items)).slice(0, 10), ['Home', 'All projects', 'Flows', 'Tickets', 'Generators', 'Agents', 'Subagents', 'Orchestration bank', 'Routing', 'Health'])
+  assert.deepEqual(labels(P.search('', items)).slice(0, 10), ['Home', 'All projects', 'Flows', 'Tickets', 'Agents', 'Subagents', 'Orchestration bank', 'Routing', 'Health', 'QA'])
   assert.ok(labels(P.search('', items)).includes('Ask'))
   assert.deepEqual(plain(P.search('zzz', items)), [])
   assert.doesNotThrow(() => P.search(undefined, undefined))
