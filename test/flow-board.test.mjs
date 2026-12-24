@@ -135,6 +135,31 @@ test('a long story line is cut at a word boundary with an ellipsis, never inside
   assert.doesNotMatch(h, /\[|\]/, 'no half marked word left over')
 })
 
+// A card whose head held a state chip AND a risk chip left its title a sliver, one word per line (seen 2026-12-24):
+// the head was one row that never wrapped. The chips are one group now, and the group drops under the title.
+test('the chips of a card are one group after its title; a card with no chip has no group', () => {
+  const risk = '<span class="fl-chip qf-risk is-high" title="payments">High risk</span>'
+  window.QualityFlow = { chip: () => risk }
+  try {
+    const top = /<div class="fl-card-top">(.*?)<\/div>/.exec(B.card(fx(NOVIS)))[1]
+    assert.equal(top, `<span class="fl-card-title">${NOVIS.title}</span><span class="fl-card-chips"><span class="fl-chip warn">waiting on you</span>${risk}</span>`)
+    // the risk chip alone is still a group of one
+    const alone = /<div class="fl-card-top">(.*?)<\/div>/.exec(B.card(fx(NOVIS, answered)))[1]
+    assert.equal(alone, `<span class="fl-card-title">${NOVIS.title}</span><span class="fl-card-chips">${risk}</span>`)
+  } finally {
+    delete window.QualityFlow
+  }
+  const bare = /<div class="fl-card-top">(.*?)<\/div>/.exec(B.card(fx(NOVIS, answered)))[1]
+  assert.equal(bare, `<span class="fl-card-title">${NOVIS.title}</span>`, 'no empty group: it would cost the title a gap')
+})
+
+test('the card head wraps: the title keeps a floor of width and the chips drop under it as one group', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'flows.css'), 'utf8')
+  assert.match(css, /\.fl-card-top \{[^}]*flex-wrap: wrap/, 'the head may take a second line')
+  assert.match(css, /\.fl-card-top \.fl-card-title \{[^}]*flex: 1 1 110px/, 'the title never gets less than 110px while a chip sits beside it')
+  assert.match(css, /\.fl-card-chips \{[^}]*display: flex[^}]*flex-wrap: wrap[^}]*max-width: 100%/, 'the chips stay together, and wrap among themselves only on a very narrow card')
+})
+
 test('the one state chip: waiting on you, blocked, merged, PR open, to send, done, or none', () => {
   const chip = edit => {
     const m = /<span class="fl-chip ([a-z-]+)">([^<]+)<\/span>/.exec(B.card(fx(NOVIS, edit)))

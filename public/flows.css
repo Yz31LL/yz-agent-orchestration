@@ -49,8 +49,12 @@ svg.fc .fc-type text { font-size: 11px; font-weight: 600; fill: var(--muted); }
 .fl-card { display: grid; gap: 8px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; min-width: 0; }
 .fl-card:hover, .fl-card:focus-visible, .fl-small:hover, .fl-small:focus-visible { border-color: var(--accent); outline: none; }
 .fl-card.is-waiting { border-left: 3px solid var(--warn); }
-.fl-card-top { display: flex; align-items: flex-start; gap: 8px; }
+/* The head wraps: beside its chips the title never gets less than 110px, so on a narrow card with two chips (a state
+   and a risk) the chips drop under the title as one group, and the title is never one word per line. */
+.fl-card-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 8px; }
 .fl-card-title { flex: 1; min-width: 0; font-weight: 600; color: var(--ink); line-height: 1.35; }
+.fl-card-top .fl-card-title { flex: 1 1 110px; }
+.fl-card-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; max-width: 100%; }
 .fl-prog { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fl-bar { flex: 1; height: 4px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
 .fl-bar i { display: block; height: 100%; background: var(--ok); border-radius: 3px; }
