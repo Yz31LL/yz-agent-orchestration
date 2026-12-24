@@ -134,6 +134,19 @@
     if (/^#\/agents\/?\?/.test(location.hash)) history.replaceState(null, '', '#/agents')
     view?.setNode(selNode)
   }
+  /**
+   * Leaving the page takes the agent window with it. The window is a dialog on the body (agent-window.js), so hiding
+   * this page's section does not hide it: a Back press or a typed address left it over the next page. When something
+   * in it is not saved the window keeps itself open and asks; the address then goes back to that agent, replacing the
+   * page asked for, so the question is never shown over another page and nothing typed is lost.
+   */
+  function leaveWindow() {
+    const W = window.AgentWindow
+    if (!W?.isOpen()) return
+    const label = W.current()
+    W.close()
+    if (W.isOpen() && label) location.replace(`#/agents?agent=${encodeURIComponent(label)}`)
+  }
   /** The address names an agent (#/agents?agent=<label>): open its window once the graph is known. */
   function syncFromHash() {
     if (!window.AgentWindow || !pipeline) return
@@ -274,6 +287,7 @@
     },
     close() {
       showing = false
+      leaveWindow()
     },
     update,
     /** This page with node `id`'s details open and flow `flowId` selected (its route lit); from a flow's step line. */
