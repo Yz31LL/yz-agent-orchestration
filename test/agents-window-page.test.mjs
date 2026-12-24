@@ -1,7 +1,8 @@
 // Tests for how the Agents page (public/agents-page.js) opens an agent's settings window (agent-window.js): a click on
 // an agent box opens the window and puts the agent in the address; a click on a step keeps the pane; an address that
 // names an agent opens its window once the graph is read; closing the window takes that part off the address; and
-// Escape is left to the window while it is open. agents-page.js runs in a vm with stub collaborators.
+// Escape is left to the window while it is open; and leaving the page closes the window with it. agents-page.js runs
+// in a vm with stub collaborators.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,8 +25,8 @@ const graph = {
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)) }
 
-function harness(hash = '#/agents') {
-  const calls = { open: [], close: 0, replaced: [] }
+function harness(hash = '#/agents', { unsaved = false } = {}) {
+  const calls = { open: [], close: 0, replaced: [], went: [] }
   let attached = null
   let isOpen = false
   let onNode = null
@@ -45,13 +46,19 @@ function harness(hash = '#/agents') {
     AgentWindow: {
       attach: o => (attached = o),
       open: (id, from) => { calls.open.push(id); isOpen = true },
-      close: () => { calls.close++; isOpen = false },
+      // as agent-window.js: something not saved keeps it open (it asks, in itself); a real close tells the page
+      close: () => {
+        calls.close++
+        if (unsaved || !isOpen) return
+        isOpen = false
+        attached.onClose()
+      },
       refresh() {},
       isOpen: () => isOpen,
       current: () => (isOpen ? graph.nodes.find(n => n.id === calls.open.at(-1))?.label : null),
     },
   }
-  const location = { hash }
+  const location = { hash, replace: h => { calls.went.push(h); location.hash = h } }
   const history = { replaceState: (_s, _t, h) => { calls.replaced.push(h); location.hash = h } }
   const fetch = async () => ({ ok: true, status: 200, json: async () => ({ graph, tickets: [], builtAt: AT }) })
   const document = { getElementById: () => el(), addEventListener: (t, fn) => t === 'keydown' && (keydown = fn) }
@@ -102,4 +109,39 @@ test('Escape is the window own while it is open: the page clears nothing', async
   h.key({ key: 'Escape', target: {}, defaultPrevented: false, preventDefault: () => (prevented = true) })
   assert.equal(prevented, false)
   assert.equal(h.details(), 'node push', 'the step stays shown under the window')
+})
+
+// The window is a dialog on the page body, so hiding the page's section does not hide it. A Back press or a typed
+// address left it over the next page (seen 2026-12-24).
+test('leaving the Agents page closes the agent window, and leaves the new address alone', async () => {
+  const h = harness()
+  h.page.open()
+  await settle()
+  h.click('agent-1')
+  h.location.hash = '#/flows' // the address changed with no click in the window: Back, the palette, a typed link
+  h.page.close()
+  assert.equal(h.calls.close, 1, 'the window is asked to close')
+  assert.equal(h.calls.open.length, 1)
+  assert.equal(h.location.hash, '#/flows', 'the page that was asked for stays in the address')
+  assert.deepEqual(h.calls.went, [])
+})
+
+test('leaving with something not saved goes back to the window, which asks: nothing typed is lost', async () => {
+  const h = harness('#/agents', { unsaved: true })
+  h.page.open()
+  await settle()
+  h.click('agent-1')
+  h.location.hash = '#/flows'
+  h.page.close()
+  assert.equal(h.calls.close, 1, 'the window is asked, and keeps itself open to ask')
+  assert.deepEqual(h.calls.went, ['#/agents?agent=Agent%201'], 'the address goes back to the agent, replacing the page asked for')
+})
+
+test('leaving the Agents page with no window open asks nothing of it', async () => {
+  const h = harness()
+  h.page.open()
+  await settle()
+  h.page.close()
+  assert.equal(h.calls.close, 0)
+  assert.deepEqual(h.calls.went, [])
 })

@@ -117,8 +117,11 @@
     const { done = 0, total = 0 } = f.derived?.progress || {}
     const s = state(f)
     const line = storyLine(f)
+    // The state chip and the risk chip (quality-flow.js) are ONE group: on a narrow card the group drops under the
+    // title whole (flows.css), where two loose chips in the row left the title a sliver. No chip, no group.
+    const chips = `${s ? `<span class="fl-chip ${s.cls}">${esc(s.word)}</span>` : ''}${window.QualityFlow?.chip(f) || ''}`
     return `<article class="fl-card${f.derived?.waiting?.length ? ' is-waiting' : ''}" data-open="${esc(f.id)}" tabindex="0">` +
-      `<div class="fl-card-top"><span class="fl-card-title">${esc(f.title)}</span>${s ? `<span class="fl-chip ${s.cls}">${esc(s.word)}</span>` : ''}${window.QualityFlow?.chip(f) || ''}</div>` + // the risk chip (quality-flow.js)
+      `<div class="fl-card-top"><span class="fl-card-title">${esc(f.title)}</span>${chips ? `<span class="fl-card-chips">${chips}</span>` : ''}</div>` +
       (line ? `<p class="fl-card-story" data-line="${esc(rawLine(f))}">${line}</p>` : '') +
       (signOff(f) ? `<p class="fl-card-sign">${signOff(f)}</p>` : '') +
       (window.FlowRoute?.strip(f) || '') + // its route from Request to Output (flow-route.js)
