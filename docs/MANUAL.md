@@ -3,6 +3,9 @@
 A reference for everything Yz Agent Orchestration does, organised so you can look one thing up. It describes the
 dashboard as of 2026-12-24.
 
+The pictures show a made-up project, "Acme shop", with five agents and tickets `ABC-100` to `ABC-112`. Yours
+will show your own names. They are in the light theme at 1366 px wide, with the sidebar pinned open.
+
 There are three documents, each for a different moment:
 
 | Document | Use it when |
@@ -154,8 +157,12 @@ labels. The pin at the top keeps it open.
 | **Phone on** | Shown only while phone access is on. |
 | **Settings** | The Settings page. |
 
+![The More panel open beside the sidebar: Subagents, Orchestration bank, Routing and Health under Agents; Lessons, Learn, Evaluation and Suggestions under Quality; Generators, Timeline, Flow archive and Glossary under Tools and history](manual/more.png)
+
 Under 720 px wide the sidebar becomes a bar along the bottom: Home, Flows, Tickets, Agents, **More** and Ask.
 There More is a sheet with every other page, then Alerts, Spend today, Phone on and Settings.
+
+![Home in a narrow window: the lines that need you, the agent cards in one column, and the bar along the bottom in place of the sidebar](manual/narrow-home.png) ![More in a narrow window: a sheet over the page that lists every other page in its groups](manual/narrow-more.png)
 
 ### The page header
 
@@ -192,6 +199,8 @@ Reminders fire once a day at the times in `reminders` in `config.json`, as a sti
 | A word with a dotted underline or a tinted background | Hover it for its meaning. The card offers **Ask the agent** and **Edit**. |
 | Any text | Select 2 to 500 characters and press **Explain**. A word the glossary knows is free; anything else is about a cent. |
 | The command palette | Ctrl+K: jump to any page, flow, ticket or agent, or run an action. |
+
+![The command palette open over Home: a search box, then every page in its group with its address, and the keys to choose, open and close at the foot](manual/palette.png)
 
 ## 4. Keyboard
 
@@ -236,6 +245,7 @@ test run looks like this) and a grey dot (a ticket stands on the box and the age
 | --- | --- |
 | **waiting on you** | It has an open question for you. |
 | **blocked** | The agent, or a gate, stopped it. |
+| **yours by hand** | It has by-hand steps that are not ticked yet. |
 | **ready to send** | A pull request is recorded and every check is clear. |
 | **PR open** / **merged** | Its pull request's state. |
 | **done** | It reached the Output. |
@@ -311,6 +321,8 @@ nothing).
 
 **Where:** sidebar, first link; the brand mark too. **For:** a quick look at what changed and what needs you.
 
+![Home: three lines at the top for things that need you, outputs waiting for sign-off and suggestions; then a card per agent with its state and last action; then the latest messages](manual/home.png)
+
 | Block | What it shows |
 | --- | --- |
 | **Since** | What happened since you last pressed **Mark read**: flows that changed status, answers delivered, tickets that moved, commits per agent. At most eight lines. |
@@ -326,6 +338,8 @@ A session working alone shows a **Walkthrough** link under its card. Home warns 
 
 **Where:** sidebar, after Home; also at the top of the Project menu. **For:** every project on this PC at once.
 Looking never changes a project.
+
+![All projects: a strip with 1 waiting on you, 3 agents working and the cost today, then a card for the watched project and a card for a project that is not watched, with Switch to this project](manual/all-projects.png)
 
 | Part | What it shows |
 | --- | --- |
@@ -355,16 +369,21 @@ state chip, the route as a strip, the agent and a progress bar. Finished flows c
 dropped ones are behind **Show dropped**. The switch at the top picks **All**, **Orchestrated** or **Solo**. Every
 card has **Archive** and **Delete**.
 
-**An opened flow** has tabs beside its title:
+![The Flows board: the All, Orchestrated and Solo switch, then cards grouped by agent, each with a title, a state chip such as blocked, waiting on you or High risk, the route as a strip and a progress bar](manual/flows.png)
+
+**An opened flow** has tabs beside its title, in this order (a solo walkthrough has Live, Output, Status and
+Process):
 
 | Tab | What it holds |
 | --- | --- |
 | **Output** | The **Story** (who did what and why), **Before → Now**, one **Picture**, **How to test** with your **I saw this** ticks, **Details** (the summary, commits and diffs), then the **Send** bar and **Completed**. It also carries a **Cost** block and, under the Story, the retrospective. |
 | **Explain** | The flow as slides: what and why, before and after, how it works, its path through the agents, the QA result. |
+| **Page** | One page the agent wrote about its work, when you asked for one. |
 | **Status** | **Built**, **Left**, **Decisions** (answer here), **Notes**, and **Proof** (every screenshot). |
 | **Process** | The full chart of steps. Click a step for its evidence and the verify tick. |
-| **Page** | One page the agent wrote about its work, when you asked for one. |
-| **Live** | Solo walkthroughs only: the steps as they happen, newest last. |
+| **Live** | Solo walkthroughs only, first in the row: the steps as they happen, newest last. |
+
+![An opened flow on its Output tab: the title, the route from Request to Output, the Story with a why under each line, the retrospective, Before and Now, the picture as two diagrams, three How to test cards with I saw this, Details, Cost, the Send bar and the Completed sign-off](manual/flow-output.png)
 
 | Control | Where | What it does |
 | --- | --- | --- |
@@ -401,6 +420,8 @@ locked frame: never type a PIN, a password or a token into one.
 
 **Where:** sidebar. **For:** a ticket collection from your tracker, and who took each ticket how far.
 
+![Tickets: the Orchestration grid with a column per agent, its state and last action, and a row for each of Local, Dev, Stage and Prod holding ticket numbers; the Tickets table and Worktrees are folded under it](manual/tickets.png)
+
 | Block | What it shows |
 | --- | --- |
 | **Orchestration** | A grid: agents across, levels down (Local, Dev, Stage, Prod). Each cell holds the tickets that agent built which got that far and no further. |
@@ -428,6 +449,8 @@ locked frame: never type a PIN, a password or a token into one.
 
 The diagram is in the middle. Everything down to the brief cards sits above it, and Human review sits under it.
 
+![The Agents page: the suggestions line, three brief cards for F1 score, time per job and tokens, then the diagram from Request through the Coordinator, three agents, QA and Push to Output, with Human task above QA, and under it Human review with one open question and its answer buttons](manual/agents.png)
+
 | Block | What it shows |
 | --- | --- |
 | Other orchestrations | A card per orchestration found on this PC: online or offline, the IDE, the Claude account, its agents. Hover a name for Session (5 hour) and Weekly use. **Add as project** adds one. |
@@ -444,12 +467,14 @@ The diagram is in the middle. Everything down to the brief cards sits above it, 
 | Click a chip | Opens that flow's Explain tab. |
 | Click an agent box | Opens its window: its card, **Model** and effort, **Subagents**, **Specification and rules**, **Files and context**, **Changes**. |
 | **Watch live** | That agent's live view. |
-| **Settings** (in the agent's head) | Edits the specification (2,000 characters) and rules (30 rules of up to 300 characters). |
+| **Edit** (beside **Specification and rules** in the window) | Edits the specification (2,000 characters) and rules (30 rules of up to 300 characters). |
 | Select a row in the side panel | Lights that flow's route on the diagram. Select it again, or Escape, to clear. |
 | The Human review chips | Filter by kind (questions, by hand, blocked, sessions, tickets). |
 | A reply box on a Session row | Sends your text to that session as one message (a short paid turn). |
 | **Ask for steps** on a ticket row | Asks an agent to record the by-hand steps for that ticket. |
 | The Log chips | All, Delivered, Caught, Missed, Slipped through, Rules, and more by kind. |
+
+![The window of one agent, opened from its box: its card with state, last action and ticket, then Model with the Claude model and Effort lists, Subagents, and Specification and rules with the Edit button](manual/agent-window.png)
 
 **Good to know.** The model and effort you pick are told to the agent; the dashboard cannot switch an editor
 session, so you switch it there. The planner, Security and Senior always run on Opus at high effort. A red dot and
@@ -464,6 +489,8 @@ agent.
 The left panel is its activity as it happens: your prompts, its replies, each edit as a red and green diff, files
 written, commands with their output, messages and subagents. The right panel is the uncommitted `git diff` of its
 worktree; the buttons above it switch worktrees.
+
+![One agent, live: on the left your prompt, the reply, a written file and an edit as green and red lines, and a test command still running; on the right the uncommitted changes and the latest commits; Draft report at the top right](manual/agent-live.png)
 
 **Draft report** builds a Markdown report for a window you pick: tickets, commits, files edited, tests and their
 outcome, messages and what is still uncommitted. No model writes it. Edit it, then copy or download it.
@@ -483,6 +510,8 @@ for the full ticket (`#/qa/<flow id>`, a link you can share):
 - the earlier attempts, **Open flow** and **Explain in Flows**.
 
 A ticket that failed opens red and marked **Failed**. A ticket QA never saw says so in plain words, and why.
+
+![One QA ticket opened: Passed, attempt 1, the agent, the ticket, the tested commit and branch; the route with QA lit; the summary, the Report with what was tested and the result, and How to test as two cards](manual/qa.png)
 
 ### Subagents
 
@@ -537,6 +566,8 @@ The page also sums what happened per task type and model (right first time, medi
 
 **Where:** More › Agents, last. **For:** the dashboard watching itself. Nine checks run every minute.
 
+![Health: a line saying 9 OK, then a card per check with a green dot, what it checks, what it found, its one repair and an On box](manual/health.png)
+
 | It repairs by itself | How you undo it |
 | --- | --- |
 | A paid ticket refresh that failed 3 times is **paused** | **Resume** |
@@ -583,6 +614,8 @@ Nothing reverts by itself, and Learn never writes `config.json`.
 
 **Where:** More › Quality. **For:** the full numbers.
 
+![Evaluation: Outputs still needed with the margin switch and a bar per score, then Pipeline score with tiles for Precision, Recall, F-score, Accuracy and Correctness and the 7 days, 30 days, All switch](manual/evaluation.png)
+
 | Part | What it shows |
 | --- | --- |
 | **Outputs still needed** | How many more judged outputs each score needs before it can be trusted, at the margin you pick (±5, ±10 or ±15 points). |
@@ -600,9 +633,11 @@ yours. Under 3 finished flows a number says **Too few to trust**.
 
 **Where:** More › Quality. **For:** improvements the coordinator proposes after reading the whole orchestration.
 
+![Suggestions: two open cards, each with its kind, the effort, the suggestion, its evidence and the buttons Accept or Accept and add the rule, Accept as a note and Reject](manual/suggestions.png)
+
 | Control | What it does |
 | --- | --- |
-| **Accept** | Keeps it as a note for you or the coordinator to act on. Nothing changes by itself. |
+| **Accept** (**Accept as a note** on a rule) | Keeps it as a note for you or the coordinator to act on. Nothing changes by itself. |
 | **Accept and add the rule** | For a rule for one agent: adds the rule, and Learn gives it a verdict in two weeks. |
 | **Reject** | With an optional reason, kept so the idea is not proposed again. |
 
@@ -611,6 +646,8 @@ The count of open suggestions shows on More and on its row. At most 10 are open 
 ### Generators
 
 **Where:** More › Tools and history. Two tools behind two pills.
+
+![Generators on the Prompt generator pill: Your thoughts on the left with Generate and Restart under it, the prompt on the right under the six letters S, C, R, I, P, T, with Copy, the Context tab on the right edge and History at the foot](manual/generators.png)
 
 **Prompt generator.** Write a rough idea in **Your thoughts** and press **Generate**. It comes back as a prompt in
 six labelled parts (Situation, Character, Request, Intent, Presentation, Tone). It never does the task itself.
@@ -645,6 +682,8 @@ Tested, Messaged, Spawned subagent, Committed, merged and Pushed. Hover a node f
 Click a ticket id on the left to show only that ticket. **By time** puts every lane on one time axis; **Compact**
 packs each row from the left. Zoom with the toolbar, the keys in [Keyboard](#4-keyboard), or **Fit**.
 
+![Timeline after Fit: the Window, Ticket, Layout and Zoom controls, then a lane per agent with a row per ticket and its steps as coloured boxes joined by arrows along one time axis](manual/timeline.png)
+
 ### Flow archive
 
 **Where:** More › Tools and history. **For:** flows you put away. Nothing leaves it by a timer.
@@ -667,6 +706,8 @@ Search as you type, filter by **All**, **Learned**, **From agents**, **Yours** o
 and **Edit** or **Remove** one. Built-in words cannot be removed. Your own wording always wins over an agent's or
 a learned one.
 
+![Glossary: the search box, the filters All, Learned, From agents, Yours and Built-in, Add a word, and the words in order, each with its meaning and where it came from](manual/glossary.png)
+
 ### Settings
 
 **Where:** the gear at the foot of the sidebar.
@@ -677,6 +718,8 @@ a learned one.
 | **Sending** | The `Send to <base>` switch, the branches it may open pull requests into, and your **send PIN** (**Set PIN**, **Change PIN**, **Forgot it? Reset**). |
 | **Phone** | Whether phone access is on, the address, when the PIN was set, recent sign-ins and lockouts, **Sign out everywhere** and **Turn phone access off**. |
 | **Your setup** | Read only: the watched repo, where `config.json` is, the session labels, the chat, the ticket prefixes, the reminders. |
+
+![Settings, its first two cards: Appearance with the Light, Dark and System switch, and Sending with the Send to dev switch, the branches box and the send PIN boxes](manual/settings.png)
 
 Setting the first PIN, a reset, turning sending on and new branches each open a Yes/No window from the operating
 system. Confirm there, outside the browser.

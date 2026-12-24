@@ -60,6 +60,38 @@ test('every link in the manual leads somewhere', () => {
   }
 })
 
+/** Every picture the manual shows: its alt text and its file name under docs/manual/. */
+const pictures = [...MANUAL.matchAll(/!\[([^\]]*)\]\(([^)]+)\)/g)].map(m => ({ alt: m[1], to: m[2] }))
+/** The text of one `### ` section of the manual, up to the next heading of the same or a higher level. */
+function section(title) {
+  const from = MANUAL.indexOf(`\n### ${title}\n`)
+  assert.ok(from >= 0, `no section ${title}`)
+  const rest = MANUAL.slice(from + 1)
+  const end = rest.slice(4).search(/\n#{2,3} /)
+  return end < 0 ? rest : rest.slice(0, end + 4)
+}
+
+test('every picture in the manual is a file in docs/manual with words for a reader who cannot see it', () => {
+  assert.ok(pictures.length >= 15, `the manual shows ${pictures.length} pictures`)
+  for (const p of pictures) {
+    assert.match(p.to, /^manual\/[a-z0-9-]+\.png$/, `${p.to} is not a picture in docs/manual`)
+    assert.ok(fs.existsSync(path.join(ROOT, 'docs', p.to)), `no file for ${p.to}`)
+    assert.ok(p.alt.trim().length >= 20, `the picture ${p.to} has no real alt text`)
+  }
+  assert.equal(new Set(pictures.map(p => p.to)).size, pictures.length, 'a picture is shown twice')
+})
+
+test('no picture sits in docs/manual that the manual does not show', () => {
+  const shown = new Set(pictures.map(p => p.to.replace('manual/', '')))
+  for (const f of fs.readdirSync(path.join(ROOT, 'docs', 'manual'))) assert.ok(shown.has(f), `${f} is not shown anywhere`)
+})
+
+test('the pages you live on each have a picture in their own section', () => {
+  for (const title of ['Home', 'All projects', 'Flows', 'Tickets', 'Agents', 'One agent, live', 'QA', 'Settings', 'The sidebar']) {
+    assert.match(section(title), /!\[[^\]]+\]\(manual\/[a-z0-9-]+\.png\)/, `the ${title} section has no picture`)
+  }
+})
+
 test('the contents list every numbered section, in order', () => {
   const numbered = headings.filter(h => /^\d+\. /.test(h))
   const listed = [...MANUAL.matchAll(/^\d+\. \[([^\]]+)\]\(#([^)]+)\)$/gm)]
