@@ -81,7 +81,6 @@
 #homeInsight .ins-home.is-failing { border-left-color: var(--bad); }
 .ins-line .pe-kinds { min-width: 0; overflow-wrap: anywhere; }
 #homeInsight:not([hidden]) { margin: 8px 0 0; }
-#homeInsight:not([hidden]) + .home-zone { margin-top: 32px; }
 
 /* the count on the Suggestions rail link, as Human review's on Agents (human.css .hr-rail-count) */
 .ins-rail-count { position: absolute; top: -3px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px;
