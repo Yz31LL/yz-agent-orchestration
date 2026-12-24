@@ -189,9 +189,10 @@ rail adds up what these turns cost.
 
 ## Configuration
 
-The pages sit in a rail on the left, in four groups: **Work** (Home, All projects, Flows, Tickets, Generators), **Agents**
-(Agents, Subagents, Orchestration bank, Routing), **Quality** (QA, Lessons, Learn, Evaluation) and **History** (Timeline,
-Flow archive, Glossary), with Settings at the foot (one agent's live view opens from Agents or Subagents). Pages
+A rail on the left holds the six pages used every day (Home, All projects, Flows, Tickets, Agents, QA) and a
+**More** button for the rest, in three groups: **Agents** (Subagents, Orchestration bank, Routing, Health),
+**Quality** (Lessons, Learn, Evaluation, Suggestions) and **Tools and history** (Generators, Timeline, Flow archive,
+Glossary), with Settings at the foot (one agent's live view opens from Agents or Subagents). Pages
 refresh themselves; the Refresh button in the page header rebuilds at once.
 
 `config.json` stays on your machine (it is in `.gitignore`):
@@ -239,27 +240,32 @@ file needs no restart; paths outside `public/` are refused.
 
 ### Theme
 
-The theme button at the foot of the rail is ONE toggle: a sun in dark mode, a
-moon in light mode. Until you click it the page follows the OS (a small dot
-under the icon says so); each click moves Light → Dark → System, and the choice
-is remembered in this browser. `public/theme.js` runs in `<head>`, so the page
-never flashes the wrong theme. Every colour is a token in `styles.css`; dark
-mode is `:root[data-theme="dark"]`.
+The theme is chosen on the **Settings** page, under Appearance: Light, Dark or
+System. Until you choose, the page follows the OS (System); the choice is
+remembered in this browser. Ctrl K sets it too (`Theme: light`, `Theme: dark`,
+`Theme: system`). The rail has no theme button since 2026-12-24.
+`public/theme.js` runs in `<head>`, so the page never flashes the wrong theme.
+Every colour is a token in `styles.css`; dark mode is `:root[data-theme="dark"]`.
 
 ## The shell
 
 `public/shell.js` and `shell.css` draw the frame every page shares.
 
-- **The rail** (56 px, icons only): the brand mark and the Project menu, then the pages in four groups,
-  Work (Home, Flows, Tickets, Generators), Agents (Agents, Subagents, Orchestration bank, Routing), Quality
-  (QA, Lessons, Learn, Evaluation) and History (Timeline, Flow archive, Glossary), and at the foot Ask, Alerts, Spend,
-  Phone on (while phone access is on), Settings and Theme. A thin line marks each group; open, the group's
-  name sits on it, and a screen reader hears it as a heading. Hover it for 300 ms,
+- **The rail** (56 px, icons only): the brand mark and the Project menu, then the six pages used every day,
+  Home, All projects, Flows, Tickets, Agents and QA, then **More**, and at the foot Ask, Alerts, Spend,
+  Phone on (while phone access is on) and Settings. Hover it for 300 ms,
   or Tab into it, and it opens to 200 px with labels; the pin at the top keeps
-  it open (remembered). On a short window only the groups scroll, inside the rail; the foot stays put.
-  Under 720 px wide the rail is a bar along the bottom with only Home, Flows, Tickets, Agents, Ask and
-  **More**; More opens a sheet with every other page in its group, then Alerts, Spend today, Phone on,
-  Settings and Theme (`public/rail-more.js`, the bar's pages in `RailGroups.bar`).
+  it open (remembered). It needs about 490 px of height, so it fits without scrolling on any usual window;
+  on a shorter one only the page links scroll, inside the rail, and the foot stays put.
+- **More** (`public/rail-more.js`, `rail-more.css`) opens a panel beside the rail with every other page in its
+  group: Agents (Subagents, Orchestration bank, Routing, Health), Quality (Lessons, Learn, Evaluation,
+  Suggestions) and Tools and history (Generators, Timeline, Flow archive, Glossary). More is lit while the page
+  shown is one of these. Escape, Close, a click outside or a click on the rail closes it. No page was removed
+  when the rail was cut down from 18 links (2026-12-24): each keeps its address and its Ctrl K entry.
+  Which pages the rail shows is one list, `RAIL` in `public/rail-groups.js`; a page added later lands in More.
+  Under 720 px wide the rail is a bar along the bottom with only Home, Flows, Tickets, Agents, More and
+  Ask; there More is a sheet with every other page in its group, then Alerts, Spend today, Phone on and
+  Settings (the bar's pages are `RailGroups.bar`).
   **One place orders the pages:** `public/rail-groups.js`. A new page adds its link by group and by name,
   `RailGroups.add('agents', { view, href, label, icon }, { after: 'subagents' })`, never by appending to the
   rail; a group that does not exist puts it in a final More group with a console warning, and
@@ -344,7 +350,7 @@ mode is `:root[data-theme="dark"]`.
   (`reminder.<date>.<HH:MM>`), so a reload the same day stays quiet and a page
   left open overnight fires again the next day. A page opened after the time
   still shows that day's reminder once.
-- **Spend today** (`public/spend.js`, `spend.mjs`): above Theme, the amount (its
+- **Spend today** (`public/spend.js`, `spend.mjs`): above Settings, the amount (its
   label, Spend today, beside it when the rail is open; the exact sum in its tooltip)
   is what the dashboard's OWN headless turns cost today: the chat, the answer
   relay, the explainer, the ticket refreshes, the Prompt generator and the Standup creator. It is hidden while today is
@@ -365,7 +371,7 @@ mode is `:root[data-theme="dark"]`.
   hint), `Theme: light`, `Theme: dark`, `Theme: system` and Mark read (while
   the Since card shows). It never opens over the report modal. Prefix matches
   come first, then text found anywhere in the name or its hint, 12 at most;
-  an empty box lists every page under the rail's group names, then Settings and the actions. Up and Down choose, Enter
+  an empty box lists every page under its group name (Work, Agents, Quality, Tools and history), then Settings and the actions. Up and Down choose, Enter
   opens, Escape closes. It makes no request: it searches what the pages
   already loaded, so tickets show once the Tickets page has loaded them, and
   flows once Home or Flows has. `Ctrl+K` while you type in another field is
@@ -426,7 +432,7 @@ story, the rules and the costs are in the user guide: [Plain story, marked words
 
 ### Home (#/home)
 
-Home moved from `#/` to `#/home` when Flows became the landing page; it is the first link of the rail's Work group, and the brand mark at the top opens it too.
+Home moved from `#/` to `#/home` when Flows became the landing page; it is the first link of the rail, and the brand mark at the top opens it too.
 
 Zones, top to bottom: **Since 23:10** (only when something happened since you
 last pressed its `Mark read`: flows that changed status, answers delivered,
@@ -906,7 +912,8 @@ Writes the stand-up you send each day, in your own format, from what the dashboa
 
 ### Settings (#/settings)
 
-The gear above Theme in the rail. Two sections:
+The gear at the foot of the rail. Three sections; the first, **Appearance**, holds the theme (Light, Dark or
+System, see Theme above). The other two:
 
 - **Sending**: a switch `Send to <base>`, the branches it may open pull requests into, and your **send PIN**
   (set it with two fields and **Set PIN**; once set, **Change PIN** with the current one, or **Forgot it?
@@ -975,7 +982,7 @@ them by project folder (claude-registry.mjs, orchestration-detect.mjs, detect-ro
 
 ### All projects (#/projects)
 
-One page for every project on this machine at once. It is in the rail (Work, after Home) and at the top of the
+One page for every project on this machine at once. It is in the rail (after Home) and at the top of the
 Project menu. The dashboard still WATCHES one project, the one in the Project menu; this page only looks at the
 others, and looking never changes them.
 
@@ -1919,7 +1926,7 @@ in place), styled by `agent-rules.css`.
 
 ### Evaluation (#/evaluation)
 
-The Evaluation page (`evaluation-page.js`, `evaluation.css`; the rail's Quality group, after Learn) holds the full
+The Evaluation page (`evaluation-page.js`, `evaluation.css`; in More, the Quality group, after Learn) holds the full
 numbers, top to bottom. **Outputs still needed** (`eval-need.js`) says how many more judged outputs each score needs
 before its 95% margin of error is within the margin picked (±5, ±10 or ±15 points, remembered in `localStorage`
 `eval.margin`): n = ceil(1.96² · p(1 − p) / m²), never below the rule of three, ceil(3 / m). The counts come from
@@ -2114,7 +2121,7 @@ at that. Each model run is ONE short headless turn on Sonnet 5.5 at low effort (
 `script.mjs`), one at a time, its cost recorded in the spend chip; a model never changes a lesson, a flow or a setting
 by itself.
 
-**The lessons library** (`#/lessons`, in the rail's Quality group; `data/lessons.json`, `quality-lessons.mjs`). A
+**The lessons library** (`#/lessons`, in More, the Quality group; `data/lessons.json`, `quality-lessons.mjs`). A
 lesson is one plain sentence of at most 160 characters in one area (tests, ui, routes, data, docs, process, infra,
 general; `quality.areas` adds more), with how often it was seen and the flows that taught it. When QA, Security or
 Senior records a failure, one run (`quality-extract.mjs`) reads its summary and report and proposes up to 3 lessons;
@@ -2202,7 +2209,7 @@ token counts already record. **No model is run**: nothing here costs anything.
 
 ## Routing (#/routing) and ticket intake
 
-The **Routing** page (in the rail's Agents group) holds plain rules that SUGGEST who does a task and on what: the first rule
+The **Routing** page (in More, the Agents group) holds plain rules that SUGGEST who does a task and on what: the first rule
 that fits the task's type, risk and size names an agent, a model and an effort, with a one-line why. Defaults live
 in `routing-rules.mjs` (small wording fixes go to Sonnet 5.5 at medium effort); the page saves your own list to
 `routing.rules` in `config.json` after a plain confirm, every other line of the file kept. A list with any bad rule

@@ -74,27 +74,31 @@ repo and it appears within a minute.
 
 ## 4. A tour of the pages
 
-The rail on the left holds the pages, in four groups. A thin line marks where each group starts; hover the rail
-(or press Tab) to see the labels and the group names; the pin keeps it open.
+The rail on the left holds the six pages you use every day: **Home**, **All projects**, **Flows**, **Tickets**,
+**Agents** and **QA**. Hover the rail (or press Tab) to see the labels; the pin keeps it open.
+
+Every other page is under **More**, the three dots below QA. It opens a panel beside the rail:
 
 | Group | Pages | What they are for |
 | --- | --- | --- |
-| **Work** | Home, All projects, Flows, Tickets, Generators | what you hand out and follow |
-| **Agents** | Agents, Subagents, Orchestration bank, Routing | who does the work, and how it is shared out |
-| **Quality** | QA, Lessons, Learn, Evaluation | checking the work, and learning from it |
-| **History** | Timeline, Flow archive, Glossary | what happened, and the words for it |
+| **Agents** | Subagents, Orchestration bank, Routing, Health | who does the work, and how it is shared out |
+| **Quality** | Lessons, Learn, Evaluation, Suggestions | checking the work, and learning from it |
+| **Tools and history** | Generators, Timeline, Flow archive, Glossary | what writes for you, what happened, and the words for it |
+
+More is lit while you are on one of its pages. Escape, Close or a click outside closes it. **Ctrl+K** reaches
+every page too: type a few letters of its name.
 
 At the foot, always in view: **Ask**, the **Alerts** bell, **Spend today**, **Phone on** (only while phone access
-is on), **Settings** and the theme switch. On a short window the groups scroll inside the rail and the foot stays
-put. **Ctrl+K** lists the same pages under the same group names.
+is on) and **Settings**. The theme (light, dark or follow your computer) is chosen in **Settings**, under
+Appearance, or with Ctrl+K.
 
-On a narrow window (under 720 px, such as a phone) the rail becomes a bar along the bottom with only the pages
-used most: Home, Flows, Tickets and Agents, then Ask and **More**. More opens a sheet with every other page in its
-group, then Alerts, Spend today, Phone on, Settings and the theme switch. Escape, Close or a tap outside closes it.
+On a narrow window (under 720 px, such as a phone) the rail becomes a bar along the bottom with only Home, Flows,
+Tickets and Agents, then **More** and Ask. There More is a sheet with every other page in its group, then Alerts,
+Spend today, Phone on and Settings. Escape, Close or a tap outside closes it.
 
 ### Home
 
-Home is at `#/home` (the first link in Work; the brand mark at the top of the rail opens it too); the dashboard
+Home is at `#/home` (the first link in the rail; the brand mark at the top of the rail opens it too); the dashboard
 opens on Flows.
 
 - **Since** (only when something happened since you last pressed **Mark read**): flows that changed status,
@@ -198,7 +202,7 @@ The agent writes it out as steps and stops.
   something new, it comes back by itself.
 - **Delete** also takes a flow off the board, and its agent is told to stop. If that agent may still be working on
   it, the card (or the menu) asks first. A toast offers **Undo**.
-- Nothing is lost by either. Both go to the **flow archive** (**Flow archive** in the rail, or **Flow archive · N**
+- Nothing is lost by either. Both go to the **flow archive** (**Flow archive** under More in the rail, or **Flow archive · N**
   under the board), in two groups: **Archived** and **Deleted**. Nothing leaves it by a timer.
 - In the archive, a search box filters by title or ticket id. Click a title to read the flow: it opens with a
   banner saying it is archived or deleted, and nothing in it can be changed. **Restore** puts a flow back.
@@ -228,7 +232,7 @@ The agent writes it out as steps and stops.
 
 ### Generators
 
-Two tools that write for you, picked with the two pills at the top of the page (the rail's **Generators**, or
+Two tools that write for you, picked with the two pills at the top of the page (**Generators** under More in the rail, or
 `#/generators`). It always opens on the first one.
 
 - **Prompt generator** (it was called Brainstorming): write a rough idea, press **Generate**, and get back a prompt for
@@ -406,7 +410,8 @@ finished in a small strip, and the Tickets grid names the subagent that built a 
 
 ### Settings
 
-The gear above Theme opens **Settings**. It has two parts:
+The gear at the foot of the rail opens **Settings**. First comes **Appearance**: choose the theme, Light, Dark
+or System (System follows your computer). Then it has two parts:
 
 - **Sending**: the switch `Send to dev`, the branches it may open pull requests into, and your **send PIN**.
   With no PIN yet, type one twice and press **Set PIN**. Once one is set you can **Change PIN** (the current
@@ -550,7 +555,7 @@ the code, read your tracker, message other agents, write flows and drive a brows
   **Explain**. Terms in the built-in glossary cost nothing; anything else is one small paid turn.
 - **Ctrl+K** (Cmd+K on a Mac) opens the command palette: jump to a page, flow, ticket or agent, or run an action.
   Before you type, it lists every page under the rail's group names.
-- **Spend today** (above Theme in the rail) shows what the dashboard's own headless turns cost today. Click it
+- **Spend today** (above Settings in the rail) shows what the dashboard's own headless turns cost today. Click it
   for the breakdown.
 - **Reminders** pop up at the times in `reminders`, once a day.
 
@@ -813,7 +818,7 @@ On macOS or Linux, use your own service manager (launchd, systemd, or a terminal
 
 These four help the agents get work right the first time.
 
-- **Lessons** (the open book in the rail's Quality group, `#/lessons`). When QA, Security or Senior fails a piece of work, a
+- **Lessons** (the open book under More in the rail, in Quality, `#/lessons`). When QA, Security or Senior fails a piece of work, a
   small model run reads what it found and proposes up to 3 short lessons, such as *Write the failing test before the
   code*. They wait under **Waiting for you**: **Accept** keeps one, **Edit** lets you reword it first, **Reject** drops
   it. When a proposal repeats a lesson you already have, it says *Counts again as L3*, and accepting it adds one to
@@ -873,7 +878,7 @@ already record.
 
 ## 13. Routing: suggestions for who does what
 
-Open **Routing** in the rail's Agents group. Each rule says: when a task is this type, this risk or this size,
+Open **Routing** (under More in the rail, in Agents). Each rule says: when a task is this type, this risk or this size,
 suggest this agent, this model and this effort, because of this reason. The first rule that fits wins, so put the
 narrow ones first. Change a rule in place, move it up or down, add or remove one, then **Save rules** and confirm.
 
@@ -899,7 +904,7 @@ Routing page. One run costs about a cent.
 - **Retrospective.** Mark a flow **Completed** and, half a minute later, its Output tab shows three lines under the
   story: what went right, what went wrong, what to do next time. About 1 cent each. A finished flow without one has
   **Write the retrospective**. The flow archive row folds them away under **Retrospective**.
-- **Learn** (the light bulb, last in the rail's Quality group). Press **Run Learn** about once a week. It reads the scores, the QA
+- **Learn** (the light bulb under More in the rail, in Quality). Press **Run Learn** about once a week. It reads the scores, the QA
   reports and the retrospectives since the last run and proposes up to 3 rule changes, each with its evidence.
   **Accept** saves the rule as if you typed it on the Agents page; **Edit then accept** lets you reword it first;
   **Reject** asks why (optional), and the next run will not propose it again. A settings change is shown as text:
