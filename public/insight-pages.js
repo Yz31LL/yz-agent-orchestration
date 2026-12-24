@@ -219,7 +219,7 @@
     paintSuggestions(`[data-ins-reject="${CSS.escape(back)}"]`)
   })
 
-  // ═══ the lines elsewhere and the rail count ═══
+  // ═══ the lines elsewhere and the count on More ═══
 
   let summary = null
   function paintLines() {
@@ -233,15 +233,10 @@
       if (el._html !== html) el.innerHTML = el._html = html
       el.hidden = !html
     }
-    const icon = doc.querySelector('#rail a.rail-item[data-view="suggestions"] .rail-icon')
-    if (icon) {
-      const n = Number(summary?.suggestions?.open) || 0
-      let b = icon.querySelector('.ins-rail-count')
-      if (!b) icon.insertAdjacentHTML('beforeend', '<span class="ins-rail-count" hidden></span>'), (b = icon.querySelector('.ins-rail-count'))
-      b.hidden = !n
-      b.textContent = n > 9 ? '9+' : String(n)
-      icon.parentElement.title = n ? `Suggestions · ${n} from Master wait for you` : 'Suggestions'
-    }
+    // Suggestions is one of More's pages (rail-groups.js): More draws the count on its row and, summed, on itself,
+    // so an open suggestion still shows on the rail (rail-more.js RailMore.count).
+    const n = Number(summary?.suggestions?.open) || 0
+    window.RailMore?.count?.('suggestions', n, n ? `Suggestions · ${n} from Master wait for you` : 'Suggestions')
   }
   async function refreshSummary() {
     try {

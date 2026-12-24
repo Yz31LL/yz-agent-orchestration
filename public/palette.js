@@ -3,8 +3,8 @@
 // keyboard. Type to filter, Up and Down to choose, Enter to go, Escape to
 // close. No network: it searches what the pages ALREADY loaded, gathered
 // fresh on each open:
-//   pages    EVERY rail link, in the rail's groups and order (rail-groups.js: Work, Agents, Quality, History),
-//            then Settings; the same list the rail draws, so a new page is in both or in neither
+//   pages    EVERY page, in its group and order (rail-groups.js: Work, Agents, Quality, Tools and history),
+//            then Settings; the same list the rail and its More draw, so a new page is in both or in neither
 //   flows    FlowsView.data.flows (flows.js), opened with FlowsView.gotoFlow
 //   tickets  FactoryView.tickets() (the Tickets collection, once it loaded),
 //            opened with FactoryView.gotoTicket
@@ -132,7 +132,7 @@
     }
     const since = byId('homeSince')
     if (since && !since.hidden) items.push({ kind: 'action', label: 'Mark read', hint: 'Clear Since you were away', run: () => w.Since?.markRead() })
-    // (The Flow archive was an action here while the page list was capped; it is a page now, in History.)
+    // (The Flow archive was an action here while the page list was capped; it is a page now, in Tools and history.)
     for (const i of items) if (i.kind === 'action') i.group = LAST_GROUP
     return items
   }

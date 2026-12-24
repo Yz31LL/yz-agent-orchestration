@@ -22,7 +22,8 @@
   VIEWS.push('learn') // Learn (learn-page.js): #/learn[?run=<id>], retrospectives and a verdict on every rule change
   VIEWS.push('evaluation') // Evaluation (evaluation-page.js): #/evaluation, how far the numbers can be trusted and the full pipeline score, time and tokens
   VIEWS.push('suggestions', 'health') // Master's insight (insight-pages.js): #/suggestions[?id=<id>] and #/health, the watchdog
-  // Their rail links, by group and by name (rail-groups.js decides the rest; a new page adds its link the same way).
+  // Their links, by group and by name (rail-groups.js decides the rest; a new page adds its link the same way).
+  // ⚠️ A link added here shows in More, not on the rail: the rail draws only RailGroups.rail(), six pages.
   // All projects: four tiles (every project at once), after Home.
   window.RailGroups?.add('work', { view: 'projects', href: '#/projects', label: 'All projects', icon: '<path d="M4 4.5h6.5V11H4Z"/><path d="M13.5 4.5H20V11h-6.5Z"/><path d="M4 13.5h6.5V20H4Z"/><path d="M13.5 13.5H20V20h-6.5Z"/>' }, { after: 'home' })
   // The bank: three stacked layers (saved ways of working), after Subagents.
@@ -189,11 +190,9 @@
   const R = window.RailGroups
   const ICON = {
     ask: svg('<path d="M12 3.5a8.5 8.5 0 0 0-7.4 12.7L3.5 20.5l4.3-1.1A8.5 8.5 0 1 0 12 3.5Z"/>'),
-    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'),
-    moon: svg('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
     pin: svg('<path d="M9 3h6l-1 6 3 4H7l3-4Z"/><path d="M12 13v8"/>'),
     close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
-    // More: three dots in a row (the rest of the pages, in the phone-width bar)
+    // More: three dots in a row (every page that is not on the rail)
     more: svg('<circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/>'),
   }
 
@@ -202,8 +201,10 @@
   const PALETTE_KEY = /Mac|iPhone|iPad/.test(window.navigator?.platform || window.navigator?.userAgent || '') ? '⌘K' : 'Ctrl K'
   const ASK_TIP = `Ask · ${PALETTE_KEY} goes to anything`
   const rail = $('rail')
-  // Top to bottom: the brand and the pin, the Project menu's slot (project-menu.js fills it), the page links in their
-  // groups (rail-groups.js, the ONE place that orders them), then the bottom block, which never scrolls away.
+  // Top to bottom: the brand and the pin, the Project menu's slot (project-menu.js fills it), the six pages used
+  // every day and More (rail-groups.js names the six; rail-more.js opens the rest), then the bottom block, which
+  // never scrolls away. ⚠️ The theme switch is NOT here any more: it is on the Settings page (settings-page.js) and
+  // in the Ctrl K palette. The rail keeps what is used every day, so it fits a short window without scrolling.
   // ⚠️ The brand is a mouse shortcut Home, not a second Home entry: Home's one link is in Work, so the brand is out
   // of the Tab order and hidden from screen readers (a reader would otherwise hear Home twice).
   // The Phone on slot is phone-notice.js's: it fills it while phone access is on.
@@ -213,18 +214,18 @@
       <button type="button" class="rail-pin" id="railPin" aria-pressed="false" title="Keep the rail open">${ICON.pin}</button>
     </div>
     <div class="rail-project" id="railProject"></div>
-    <nav class="rail-nav" aria-label="Pages">${R.navHtml(R.groups())}</nav>
+    <nav class="rail-nav" aria-label="Pages">${R.pagesHtml(R.rail())}
+      <button type="button" class="rail-item rail-more-btn" id="railMore" aria-haspopup="dialog" aria-controls="railMoreSheet" aria-expanded="false" title="More pages"><span class="rail-icon">${ICON.more}</span><span class="rail-label">More</span></button>
+    </nav>
     <div class="rail-bottom">
       <button type="button" class="rail-item" id="railAsk" aria-controls="drawer" aria-expanded="false" title="${ASK_TIP}"><span class="rail-icon">${ICON.ask}</span><span class="rail-label">Ask</span></button>
       <div class="rail-item rail-slot" id="railAlerts"></div>
       <div class="rail-item rail-slot" id="railSpend" hidden></div>
       <div class="rail-slot" id="railPhone" hidden></div>
       ${R.linkHtml(R.linkFor('settings'))}
-      <button type="button" class="rail-item" id="themeToggle" title="Theme"><span class="rail-icon"><span class="theme-sun">${ICON.sun}</span><span class="theme-moon">${ICON.moon}</span><i class="theme-dot" aria-hidden="true"></i></span><span class="rail-label">Theme</span></button>
-      <button type="button" class="rail-item rail-more-btn" id="railMore" aria-haspopup="dialog" aria-controls="railMoreSheet" aria-expanded="false" title="More"><span class="rail-icon">${ICON.more}</span><span class="rail-label">More</span></button>
     </div>`
-  // ⚠️ More (rail-more.js, rail-more.css) shows only in the phone-width bar, under 720 px: the bar keeps the most used
-  // pages (RailGroups.bar) with Ask and More, and More opens a sheet with the rest in their groups.
+  // More (rail-more.js, rail-more.css) opens a panel beside the rail with every other page in its group. Under 720 px
+  // the rail is a bar along the bottom with fewer pages still (RailGroups.bar), More and Ask; there More is a sheet.
 
   // Labels as tooltips by default; after a 300 ms hover the rail opens to
   // 200 px over the page. Pinned, it stays open and pushes the page instead.
@@ -405,7 +406,7 @@
     else if (r.view === 'projects') page?.open?.(r.params.zoom ? { zoom: r.params.zoom } : r.params.query || {})
     else page?.open?.(r.params.query || {})
     const lit = railFor(r)
-    // On a short window the groups scroll inside the rail: the lit link scrolls into view there (the page never moves).
+    // On a very short window the page links scroll inside the rail: the lit link scrolls into view there (the page never moves).
     rail.querySelectorAll('a.rail-item[data-view]').forEach(a => {
       if (a.dataset.view !== lit) return a.removeAttribute('aria-current')
       a.setAttribute('aria-current', 'page')
@@ -418,7 +419,7 @@
   window.Motion?.spotlight(doc.querySelector('main'))
   // Once every page script has attached its window.X: the drawer as it was
   // left (closed by default, and closed when storage throws), then the route.
-  // The spend chip (spend.js) mounts in its slot above Theme; it shows itself once today is above zero.
+  // The spend chip (spend.js) mounts in its slot above Settings; it shows itself once today is above zero.
   doc.addEventListener('DOMContentLoaded', () => {
     window.Spend?.mount($('railSpend'))
     setDrawer(store.get(DRAWER_KEY) === '1')

@@ -1,5 +1,8 @@
-// The Settings page (#/settings): two calm sections.
+// The Settings page (#/settings): three calm sections.
 //
+//   Appearance   the theme: Light, Dark or System (it follows the computer). The three buttons are marked
+//                data-theme-choice; theme.js sets the theme on a click and keeps the current one pressed.
+//                ⚠️ This is the theme's one place on a page since 2026-12-24, when its button left the rail.
 //   Sending      a switch `Send to <base>`; the branches it may open pull requests into; the send PIN:
 //                none yet → two fields and Set PIN; one set → the current one, the new one twice, Change
 //                PIN, and `Forgot it? Reset` (the new one twice, Reset PIN). One plain status line each.
@@ -52,10 +55,21 @@
       `</dl><p class="set-muted">Change these in ${esc(String(setup.configPath || 'config.json').split(/[\\/]/).pop())}, then restart the dashboard.</p>`
   }
 
+  /** The theme's three buttons, the current one pressed. Anything but light or dark is System. */
+  function appearanceBlock() {
+    const got = window.Theme?.get?.()
+    const now = got === 'light' || got === 'dark' ? got : 'system'
+    const btn = (choice, name) => `<button type="button" class="set-seg-btn" data-theme-choice="${choice}" aria-pressed="${choice === now}">${name}</button>`
+    return '<section class="set-card" aria-label="Appearance"><h3 class="set-h">Appearance</h3>' +
+      '<div class="set-row"><span class="set-k">Theme</span>' +
+      `<div class="set-seg" role="group" aria-label="Theme">${btn('light', 'Light')}${btn('dark', 'Dark')}${btn('system', 'System')}</div></div>` +
+      '<p class="set-muted">System follows your computer. The choice is remembered in this browser.</p></section>'
+  }
+
   function html(v) {
     const { pr, setup } = v
     const label = `Send to ${pr.bases.join(', ')}`
-    return '<div class="set-page">' +
+    return '<div class="set-page">' + appearanceBlock() +
       '<section class="set-card" aria-label="Sending"><h3 class="set-h">Sending</h3>' +
       `<div class="set-row"><label class="set-switch"><input type="checkbox" role="switch" data-set-enabled aria-label="${esc(label)}"${pr.wanted ? ' checked' : ''}>` +
       `<span class="set-track" aria-hidden="true"></span><span class="set-label">${esc(label)}</span></label>` +

@@ -1,5 +1,5 @@
 /* Master's insight (public/insight-view.js, insight-pages.js): the Suggestions page, the Health page, the lines at the
-   top of the Agents page and on Home, and the count on the Suggestions rail link. Only the page's own tokens
+   top of the Agents page and on Home (the count of open suggestions is drawn by More, rail-more.css). Only the page's own tokens
    (styles.css), so the dark theme comes with them; the look follows Learn's cards and the Alerts line. Nothing moves. */
 
 /* every grid is minmax(0, 1fr): an auto column would grow to the widest text and push the page past a phone */
@@ -81,11 +81,7 @@
 #homeInsight .ins-home.is-failing { border-left-color: var(--bad); }
 .ins-line .pe-kinds { min-width: 0; overflow-wrap: anywhere; }
 #homeInsight:not([hidden]) { margin: 8px 0 0; }
-#homeInsight:not([hidden]) + .home-zone { margin-top: 32px; }
 
-/* the count on the Suggestions rail link, as Human review's on Agents (human.css .hr-rail-count) */
-.ins-rail-count { position: absolute; top: -3px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px;
-  background: var(--accent); color: var(--accent-ink); font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* a phone: the header of these two pages holds a long title with its count, the status, the waiting count and Refresh,
    which made #/suggestions 397 px wide at 390 (QA, 2026-11-27). It wraps onto a second line instead, as tall as it

@@ -14,7 +14,6 @@
 .pl-alerts, #homeAlerts { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--radius); background: var(--surface); }
 .pl-alerts[hidden], #homeAlerts[hidden] { display: none; }
 #homeAlerts:not([hidden]) { margin-top: 8px; margin-bottom: 0; }
-#homeAlerts:not([hidden]) + .home-zone { margin-top: 32px; }
 
 /* the rows */
 .pe-list[hidden] { display: none; }

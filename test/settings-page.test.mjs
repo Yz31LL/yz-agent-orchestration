@@ -34,9 +34,38 @@ const settle = () => new Promise(r => setTimeout(r, 0))
 
 // ═══ what the page shows ═══
 
-test('two sections only: Sending and Your setup', () => {
+test('three sections: Appearance, Sending and Your setup', () => {
   const h = P.html(view())
-  assert.deepEqual([...h.matchAll(/<h3 class="set-h">([^<]+)<\/h3>/g)].map(m => m[1]), ['Sending', 'Your setup'])
+  assert.deepEqual([...h.matchAll(/<h3 class="set-h">([^<]+)<\/h3>/g)].map(m => m[1]), ['Appearance', 'Sending', 'Your setup'])
+})
+
+// The theme switch left the rail on 2026-12-24 (the rail kept only what is used every day); it is chosen here.
+test('Appearance: the theme is three buttons, Light, Dark and System, with the current one pressed', () => {
+  const h = P.html(view())
+  const card = h.slice(h.indexOf('aria-label="Appearance"'), h.indexOf('aria-label="Sending"'))
+  assert.match(card, /<div class="set-seg" role="group" aria-label="Theme">/)
+  const buttons = [...card.matchAll(/<button type="button" class="set-seg-btn" data-theme-choice="([a-z]+)" aria-pressed="(true|false)">([^<]+)<\/button>/g)].map(m => [m[1], m[2], m[3]])
+  // no window.Theme in this test page: the page follows the system
+  assert.deepEqual(buttons, [['light', 'false', 'Light'], ['dark', 'false', 'Dark'], ['system', 'true', 'System']])
+  assert.match(text(card), /System follows your computer/)
+  window.Theme = { get: () => 'dark' }
+  try {
+    const dark = P.html(view())
+    assert.match(dark, /data-theme-choice="dark" aria-pressed="true"/)
+    assert.equal((dark.match(/aria-pressed="true"/g) || []).length, 1)
+    window.Theme = { get: () => '"><b>' } // anything unknown: the page follows the system, and nothing odd is drawn
+    assert.match(P.html(view()), /data-theme-choice="system" aria-pressed="true"/)
+    assert.doesNotMatch(P.html(view()), /<b>/)
+  } finally {
+    delete window.Theme
+  }
+})
+
+test('the look: the theme buttons use the tokens only', () => {
+  const css = read('settings.css')
+  assert.match(css, /\.set-seg \{/)
+  assert.match(css, /\.set-seg-btn\[aria-pressed="true"\] \{/)
+  assert.doesNotMatch(css, /#[0-9a-f]{3,6}\b/i)
 })
 
 test('Sending: a switch Send to <base>, the branches field, and with no PIN two fields and Set PIN', () => {
@@ -155,13 +184,15 @@ test('the switch: on POSTs { enabled: true } and waits for the window; off needs
 
 // ═══ its place in the shell ═══
 
-test('the shell: #/settings is a route, the rail has Settings above Theme, the palette lists it, and the page is wired', () => {
+test('the shell: #/settings is a route, the rail has Settings last in its bottom block, the palette lists it, and the page is wired', () => {
   const w = {}
   vm.runInNewContext(read('shell.js'), { window: w, setTimeout, clearTimeout })
   assert.deepEqual(JSON.parse(JSON.stringify(w.Shell.resolve('#/settings'))), { view: 'settings', params: {}, redirect: null })
   const shell = read('shell.js')
   assert.match(shell, /settings: 'SettingsPage'/)
-  assert.ok(shell.indexOf("R.linkHtml(R.linkFor('settings'))") < shell.indexOf('id="themeToggle"'), 'above Theme')
+  const bottom = shell.slice(shell.indexOf('<div class="rail-bottom">'))
+  assert.match(bottom, /\$\{R\.linkHtml\(R\.linkFor\('settings'\)\)\}\s*<\/div>`/, 'the last thing on the rail')
+  assert.doesNotMatch(shell, /themeToggle/, 'the theme is chosen on the page, not on the rail')
   const rail = { window: {} }
   vm.runInNewContext(read('rail-groups.js'), rail)
   assert.equal(rail.window.RailGroups.linkFor('settings').href, '#/settings')

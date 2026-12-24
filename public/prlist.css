@@ -17,7 +17,6 @@
 .pl-prs { margin: 0 0 22px; scroll-margin-top: calc(var(--header-h) + 16px); } /* #/agents?prs lands it clear of the sticky page header */
 .pl-prs[hidden], #homePrs[hidden] { display: none; }
 #homePrs:not([hidden]) { margin-top: 20px; }
-#homePrs:not([hidden]) + .home-zone { margin-top: 32px; }
 #homePrs .prl-h { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
 
 /* ─── the list and its steps ─── */

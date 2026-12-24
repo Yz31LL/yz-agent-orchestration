@@ -1,14 +1,21 @@
-// The rail's page links, in groups (the user, 2026-11-26: "Clean my agent orchestration sidebar, group them").
+// The pages, in groups, and which of them the rail itself shows.
 // The rail had grown one link at a time, each feature appending its own to the END with insertAdjacentHTML, until
-// it was a long flat list with no order a person could learn. Now ONE definition here decides which page sits in
-// which group and in what order, and the shell draws the rail from it (shell.js). The Ctrl K palette lists the same
-// groups (palette.js), so the two never disagree.
+// it was a long flat list with no order a person could learn (the user, 2026-11-26: "Clean my agent orchestration
+// sidebar, group them"). ONE definition here decides which page sits in which group and in what order. The Ctrl K
+// palette lists the same groups (palette.js), so the two never disagree.
 //
-//   Work      Home, Flows, Tickets, Generators            what you hand out and follow
-//   Agents    Agents, Subagents, Orchestration bank, Routing   who does the work and how it is shared out
-//   Quality   QA, Lessons, Learn, Evaluation              checking the work and learning from it
-//   History   Timeline, Flow archive, Glossary            what happened, and the words for it
-//   (bottom)  Settings, with Ask, Alerts, Spend, Phone on and Theme around it (drawn by the shell, not here)
+//   Work               Home, All projects, Flows, Tickets          what you hand out and follow
+//   Agents             Agents, Subagents, Orchestration bank, Routing, Health   who does the work and how it is shared out
+//   Quality            QA, Lessons, Learn, Evaluation, Suggestions  checking the work and learning from it
+//   Tools and history  Generators, Timeline, Flow archive, Glossary   what writes for you, what happened, and the words for it
+//   (bottom)           Settings, with Ask, Alerts, Spend and Phone on around it (drawn by the shell, not here)
+//
+// ⚠️ THE RAIL SHOWS SIX PAGES ONLY (the user, 2026-12-24: "UI on sidebar is too many, remove unnecessary stuff,
+// rearrange it for best UX"). Grouped, the rail still held 18 links: on a 768 px high window they scrolled, and
+// closed, seven icons were cut off with no scrollbar to say so. So the rail draws RAIL (Home, All projects, Flows,
+// Tickets, Agents, QA: what is used every day) and a More button, and More (rail-more.js) lists every other page in
+// its group, more(). No page was removed: each still has its address, its palette entry and its place in a group.
+// A page added later goes into More by itself; it reaches the rail only by being named in RAIL here.
 //
 // A later feature adds its link by NAME, never by position:
 //   RailGroups.add('agents', { view, href, label, icon }, { after: 'subagents' })
@@ -19,11 +26,11 @@
 // link, or an entry that is not whole, is refused with a warning: every page has exactly ONE rail link
 // (test/rail-groups.test.mjs fails when a new page in shell.js VIEWS has none).
 //
-// Under 720 px the rail is a bar along the bottom, with room for few icons: it shows only the pages in BAR (the most
-// used), Ask and a More button; More opens a sheet (rail-more.js) listing every other page in its group, more().
+// Under 720 px the rail is a bar along the bottom, with room for fewer icons still: it shows only the pages in BAR,
+// More and Ask, and its More lists the rest, more(bar()).
 //
 //   PURE: groups(), foot(), linkFor(view), add(group, entry, { after }), navHtml(groups, current, idPrefix),
-//         linkHtml(entry), bar(), more()
+//         linkHtml(entry), rail(), pagesHtml(views, current), bar(), more(shown)
 // No DOM here: the shell writes navHtml into the rail, and the tests run this file in a vm with a bare window.
 ;(() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -52,17 +59,18 @@
   }
   const page = (view, href, label) => ({ view, href, label, icon: ICON[view] })
 
-  // ═══ THE definition: the order here is the order on the rail, in the palette and in the Tab order ═══
-  // The Orchestration bank, Routing, Lessons and Learn are added by name from shell.js, beside the rest of their wiring.
+  // ═══ THE definition: the order here is the order in More, in the palette and in the Tab order ═══
+  // All projects, the Orchestration bank, Routing, Health, Lessons, Learn, Evaluation and Suggestions are added by
+  // name from shell.js, beside the rest of their wiring.
   const GROUPS = [
-    { id: 'work', label: 'Work', entries: [page('home', '#/home', 'Home'), page('flows', '#/flows', 'Flows'), page('tickets', '#/tickets', 'Tickets'), page('script', '#/generators', 'Generators')] },
+    { id: 'work', label: 'Work', entries: [page('home', '#/home', 'Home'), page('flows', '#/flows', 'Flows'), page('tickets', '#/tickets', 'Tickets')] },
     { id: 'agents', label: 'Agents', entries: [page('agents', '#/agents', 'Agents'), page('subagents', '#/subagents', 'Subagents')] },
     { id: 'quality', label: 'Quality', entries: [page('qa', '#/qa', 'QA')] },
-    { id: 'history', label: 'History', entries: [page('timeline', '#/timeline', 'Timeline'), page('archive', '#/archive', 'Flow archive'), page('glossary', '#/glossary', 'Glossary')] },
+    { id: 'tools', label: 'Tools and history', entries: [page('script', '#/generators', 'Generators'), page('timeline', '#/timeline', 'Timeline'), page('archive', '#/archive', 'Flow archive'), page('glossary', '#/glossary', 'Glossary')] },
   ]
   // A link for a group nobody defined lands here, last, so it still shows and the warning says why.
   const MORE = { id: 'more', label: 'More', entries: [] }
-  // The bottom block's one page link; the shell draws it between Phone on and Theme.
+  // The bottom block's one page link; the shell draws it last, under Phone on.
   const FOOT = [page('settings', '#/settings', 'Settings')]
 
   const copy = g => ({ id: g.id, label: g.label, entries: g.entries.map(e => ({ ...e })) })
@@ -121,9 +129,9 @@
     `<span class="rail-icon">${svg(e.icon)}</span><span class="rail-label">${esc(e.label)}</span></a>`
 
   /**
-   * The page links in their groups. Each group is a role=group labelled by its own heading: the heading shows when
-   * the rail is open and is read out either way; a thin line marks the group when the rail is closed (shell.css).
-   * The links are in group order, so Tab walks the groups in order. `current` marks that view's link.
+   * Page links in their groups, as More draws them (rail-more.js). Each group is a role=group labelled by its own
+   * heading, on a thin line (rail-more.css). The links are in group order, so Tab walks the groups in order.
+   * `current` marks that view's link.
    */
   const navHtml = (list, current, idPrefix = 'rg-') =>
     (Array.isArray(list) ? list : [])
@@ -132,11 +140,33 @@
         `${g.entries.map(e => linkHtml(e, current)).join('')}</div>`)
       .join('')
 
-  // ═══ the phone-width bar: the most used pages, in rail order (so the Tab order matches what is seen) ═══
+  // ═══ what the rail itself shows: the six pages used every day, in group order (so the Tab order is what is seen) ═══
+  // ⚠️ Six is the size that fits: with the brand, the Project menu, More and the bottom block the rail needs about
+  // 490 px (measured), and about 565 px while Spend today and Phone on both show, so nothing scrolls or is cut off
+  // on a 600 px high window. Adding a seventh here eats into that; a new page belongs in More
+  // (test/rail-groups.test.mjs holds the count).
+  const RAIL = ['home', 'projects', 'flows', 'tickets', 'agents', 'qa']
+  /** The views on the rail. A view nobody registered (All projects without the shell) is left out. */
+  const rail = () => RAIL.filter(v => linkFor(v))
+  /** The links of these views in a row: no group, no heading. A view with no link draws nothing. */
+  const pagesHtml = (views, current) =>
+    (Array.isArray(views) ? views : [])
+      .map(v => linkFor(v))
+      .filter(Boolean)
+      .map(e => linkHtml(e, current))
+      .join('')
+
+  // ═══ the phone-width bar: fewer still, in the same order ═══
   const BAR = ['home', 'flows', 'tickets', 'agents']
   const bar = () => [...BAR]
-  /** Every page link that is NOT in the bar, in its group and rail order; a group left empty is dropped. */
-  const more = () => groups().map(g => ({ ...g, entries: g.entries.filter(e => !BAR.includes(e.view)) })).filter(g => g.entries.length)
+  /**
+   * Every page that is NOT among `shown` (the rail's views by default; the bar's for the phone-width bar), in its
+   * group and order; a group left empty is dropped. Anything but a list of views means the rail.
+   */
+  function more(shown) {
+    const on = Array.isArray(shown) ? shown : rail()
+    return groups().map(g => ({ ...g, entries: g.entries.filter(e => !on.includes(e.view)) })).filter(g => g.entries.length)
+  }
 
-  window.RailGroups = { groups, foot, linkFor, add, navHtml, linkHtml, bar, more }
+  window.RailGroups = { groups, foot, linkFor, add, navHtml, linkHtml, rail, pagesHtml, bar, more }
 })()
