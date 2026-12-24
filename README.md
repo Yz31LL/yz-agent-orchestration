@@ -1,6 +1,7 @@
 # Yz Agent Orchestration
 
-**New here? Read the [user guide](docs/USER_GUIDE.md).**
+**New here? Read the [user guide](docs/USER_GUIDE.md).** To look one thing up (a page, a button, a label, a
+setting, a cost), use the [manual](docs/MANUAL.md).
 
 A local web page that shows what each Claude Code session is building in one
 git repo: per ticket, per agent and per worktree, at three levels (local

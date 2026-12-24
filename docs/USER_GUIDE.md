@@ -1,8 +1,8 @@
 # User guide
 
 This guide is for someone who has never seen Yz Agent Orchestration. It covers what the dashboard is, how to
-start it, what each page shows, and what to do when something looks wrong. The README has the full
-reference.
+start it, what each page shows, and what to do when something looks wrong. To look one thing up (a button, a
+label, a setting, a cost), use the [manual](MANUAL.md). The README has the full reference.
 
 ## 1. What it is, and what it is not
 
@@ -229,6 +229,49 @@ The agent writes it out as steps and stops.
   After 2 days unmarked the line becomes a notice and the Output box says how many are overdue. Once 7 wait, the Ask
   drawer and **Pass a task** on the Tickets page remind you to mark them before a new request (you can still send).
   The two numbers are `outputs.warnAfterDays` and `outputs.max` in `config.json` (see the README).
+
+#### A page for a flow
+
+You can ask the agent of a flow for **one page** about its work, in whatever shape fits: a diagram you can click
+through, a slide deck for standup, a board, a small demo.
+
+1. Open the flow and go to its **Page** tab.
+2. Click **Request a page**. Add a note if you want a shape, such as `slides for standup` (500 characters at most).
+3. The tab says asked, delivered or not delivered. Asking costs one relay turn, about $0.30. The agent then writes
+   the page in its own session.
+4. When the page arrives it shows in the tab. **Present** shows it full screen; Esc leaves. **Ask for a new one**
+   sends the request again with your note, and the new page replaces the old one.
+
+- The agent writes a page only when you ask. A flow never opens on its Page tab.
+- For a flow of the chat agent itself, the request text goes into the Ask drawer for you to send.
+- The page follows the dashboard's theme, and loads again when you switch.
+- **The page is locked in.** An agent wrote it, so the dashboard treats it as hostile: it cannot read the dashboard,
+  call its routes, or load or send anything. One known gap remains (a WebRTC connection), so **never type a PIN, a
+  password or a token into a page**.
+- A page shows when the dashboard is open in a browser tab of its own. Inside an editor's preview pane the Page tab
+  shows no page.
+- Deleting a flow keeps its page; **Delete for good** removes it.
+
+#### Solo walkthroughs
+
+A session that works alone (not the coordinator, not one of your coding agents) writes no flow. The dashboard writes
+one for it: a **solo walkthrough** per ticket or task, built from what the session does and what it says in its own
+words. No model is called, so it costs nothing.
+
+- **On the board.** The switch at the top picks **All**, **Orchestrated** or **Solo**. Open walkthroughs sit in one
+  **Solo** column after the agents' columns; a finished one moves under Done. A card shows the title, the **Solo**
+  mark, the newest note, and a live dot: green and breathing while the session works, steady green once it has been
+  quiet for five minutes, amber when it waits on you.
+- **Opened.** The tabs are **Live**, Output, Status and Process. Live is the walkthrough, newest step last, and it
+  is the tab a walkthrough opens on. It keeps its newest 40 steps and counts the older ones as `Earlier: N steps`.
+  There is no Explain tab and no Page tab.
+- **When it finishes.** A walkthrough is done when no session is working on the task and either its last commit has
+  landed, or 30 minutes passed with nothing new. New work on the task opens it again.
+- **What you can do.** Archive and Delete, as on any flow. Nothing else changes a walkthrough: there is no status,
+  Drop, answer or verify on one.
+- **How live it is.** A step can show up to about half a minute after it happens. A step for a long call, such as a
+  test run, shows when the call finishes.
+- Home shows a **Walkthrough** link under the card of a session that has one.
 
 ### Generators
 
@@ -645,6 +688,60 @@ Co-Authored-By line, Generated with, or naming one) is refused. `flow pr dark-mo
 
 The other commands: `flow note`, `flow set` (status, title, why, tickets), `flow write <file.json>` (a whole
 flow at once) and `flow list`. The README lists every option under "Agents writing flows".
+
+### Three optional hooks
+
+Three small scripts make the dashboard see more. None is installed for you: each is a line you add to a Claude Code
+settings file, with the absolute path of your dashboard folder. None of them touches your repo, runs a model or costs
+anything, and all three fail open: on any error they exit quietly, so a hook never traps a session.
+
+**The stop check** (`tools/flow-gate.mjs`). An agent that made a git commit is not let go until its flow has a story
+(`flow say`) and a picture (`flow result` or `flow diagram`). It reminds the agent once, never twice. Add it to the
+settings of the repo your agents work in (`.claude/settings.json` there). Use only `SubagentStop` to hold subagents
+to it and leave your own sessions alone:
+
+```json
+{
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node C:/path/to/yz-agent-orchestration/tools/flow-gate.mjs" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "node C:/path/to/yz-agent-orchestration/tools/flow-gate.mjs" }] }]
+  }
+}
+```
+
+**The waiting hook** (`tools/waiting-hook.mjs`). Without it the dashboard only sees a question an agent writes down
+with `flow ask`. With it, a session that simply stopped, for a permission prompt or for your reply, shows as
+waiting on you: an amber edge on its card with **Needs your OK:** or **Asked you:**, a **Session** row in Human
+review, a toast, and the count in the page header. A session that asked a question gets a **reply box**; a
+permission prompt has none, so answer that one in VS Code. A wait clears by itself once you reply. Add it to your
+user settings (`~/.claude/settings.json`):
+
+```json
+{
+  "hooks": {
+    "Notification": [{ "hooks": [{ "type": "command", "command": "node C:/path/to/yz-agent-orchestration/tools/waiting-hook.mjs" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "node C:/path/to/yz-agent-orchestration/tools/waiting-hook.mjs" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node C:/path/to/yz-agent-orchestration/tools/waiting-hook.mjs" }] }]
+  }
+}
+```
+
+One limit: an idle session counts as waiting only when its last reply ends with a question mark.
+
+**The open-asks hook** (`tools/open-asks-hook.mjs`). You often answer an agent's question in its chat instead of on
+the dashboard. Each time you send a session a message, this hook reminds it of its questions that still wait, with
+the command that records a chat answer. The question then leaves Human review and the flow says **answered in
+chat**. Add it to your user settings:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node C:/path/to/yz-agent-orchestration/tools/open-asks-hook.mjs" }] }]
+  }
+}
+```
+
+If you already have hooks on these events, add these next to them.
 
 ### Plain story, marked words, and the glossary
 
