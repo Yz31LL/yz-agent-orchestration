@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const { feedSince, lineOf, scanIdOf, scanTranscript } = await import('../transcripts.mjs')
+const { feedSince, lineOf, scanIdOf, scanTranscript, titleOf } = await import('../transcripts.mjs')
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-lines-test-'))
 after(() => fs.rmSync(TMP, { recursive: true, force: true }))
 
@@ -111,4 +111,36 @@ test('a scan has an id: the same over every read of that scan, a new one when th
   assert.ok(![id, scanIdOf(fresh)].includes(scanIdOf(other))) // every new scan, of any file, has its own
   assert.equal(scanIdOf(null), null)
   assert.equal(scanIdOf({}), null)
+})
+
+// ═══ the name of a session, as its own file holds it (an ended session has no other) ═══
+
+const named = customTitle => ({ type: 'custom-title', customTitle, sessionId: 's' })
+const madeUp = aiTitle => ({ type: 'ai-title', aiTitle, sessionId: 's' })
+
+test('a scan remembers the name of its session: the one the user gave wins over the one Claude Code made up, the newest of each', async () => {
+  assert.equal(titleOf(await scanTranscript(write('t0.jsonl', [asked('x')]), '', null)), '')
+  assert.equal(titleOf(await scanTranscript(write('t1.jsonl', [madeUp('Made up'), said('x'), madeUp('Made up again')]), '', null)), 'Made up again')
+  assert.equal(titleOf(await scanTranscript(write('t2.jsonl', [named('Master'), said('x'), madeUp('Made up later')]), '', null)), 'Master')
+  assert.equal(titleOf(await scanTranscript(write('t3.jsonl', [named('First'), said('x'), named('Second')]), '', null)), 'Second')
+  assert.equal(titleOf(null), '')
+  assert.equal(titleOf({}), '')
+})
+
+test('a name is one short line of text; anything else is no name', async () => {
+  const odd = await scanTranscript(write('t4.jsonl', [madeUp('Kept'), named(7), named(''), named('   '), named(null), { type: 'custom-title' }]), '', null)
+  assert.equal(titleOf(odd), 'Kept') // none of the odd ones took the place of a real name
+  const long = await scanTranscript(write('t5.jsonl', [named(`  Two\nlines\tand xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`)]), '', null)
+  assert.equal(titleOf(long).length, 80)
+  assert.ok(titleOf(long).startsWith('Two lines and x'))
+})
+
+test('a name written before the feed window counts, and so does one that arrives in a later read', async () => {
+  const filler = said('x'.repeat(1000))
+  const file = write('t6.jsonl', [named('Early name'), ...Array.from({ length: 4600 }, () => filler)])
+  const first = await scanTranscript(file, '', null)
+  assert.ok(first.feedFrom > 0, 'the file must be longer than the feed window for this test to mean anything')
+  assert.equal(titleOf(first), 'Early name')
+  fs.appendFileSync(file, JSON.stringify(named('Renamed')) + '\n')
+  assert.equal(titleOf(await scanTranscript(file, '', null)), 'Renamed')
 })

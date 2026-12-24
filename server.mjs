@@ -87,6 +87,7 @@ import {
   idsInText,
   lineOf,
   scanIdOf,
+  titleOf,
   ticketPrefixes,
   listSubagents,
   newestKeys,
@@ -958,6 +959,15 @@ let lastSessions = []
  * that keeps failing never holds the All projects page on its waiting line for ever.
  */
 let sessionsRead = false
+let markSessionsRead = () => {}
+/**
+ * Settles when that first scan has (the zoom reads of All projects wait for it: lens-zoom-routes.mjs), or 15 seconds
+ * after the start, whichever is first: a scan that hangs must not hold a read for ever.
+ */
+const sessionsReady = new Promise(resolve => {
+  markSessionsRead = resolve
+  setTimeout(resolve, 15_000).unref()
+})
 const accountOf = makeAccountCache()
 const detectRoute = makeDetectRoute({
   file: DETECT_FILE,
@@ -971,6 +981,7 @@ const detectRoute = makeDetectRoute({
       return group({ sessions, locks, accounts, ...detectProjects() })
     } finally {
       sessionsRead = true
+      markSessionsRead()
     }
   },
 })
@@ -1032,13 +1043,17 @@ const allProjectsRoute = makeAllProjectsRoute({
  * keeps ONE cached scan per file, shared with the Agents page and solo walkthroughs. With no name listed, scanWith
  * answers null and the page says the steps cannot be read right now.
  * ended: a session that has closed is found the way the Agents page finds one (subagents.mjs sessionFile), by the
- * project's own folder match; a project with no match finds none.
+ * project's own folder match; a project with no match finds none. title: the one name such a session still has, the
+ * one in its own file. ready: no read before the first look at the live sessions (sessionsReady), or the seconds
+ * after a start would answer No agent online for every project.
  */
 const lensZoomRoute = makeLensZoomRoute({
   world: lensWorld,
   port: PORT,
   where: lineOf,
   scanId: scanIdOf,
+  title: titleOf,
+  ready: () => sessionsReady,
   scanner: async () => scanWith(new Set((await listWorktrees()).map(w => path.basename(w.path))), scanTranscript),
   ended: (p, sessionId) => (p.match ? sessionFile({ claudeDirs: CLAUDE_DIRS, match: p.match, sessionId }) : null),
 })

@@ -1033,7 +1033,11 @@ whether it is the watched one or not, and nothing is switched or restarted:
 - **One agent** (`#/projects/<id>/agent/<session id>`): its steps, oldest first, 200 at a time with **Load
   earlier**: what it said, what you asked, the messages it got from other agents, and each action as one line
   (`Ran: git status`, `Read: server.mjs`) with the first line of its result under it (marked `failed` when it
-  failed). New steps arrive every 5 seconds. A session that has closed keeps its steps, marked `session ended`.
+  failed). New steps arrive every 5 seconds. A session that has closed keeps its steps, marked `session ended`,
+  under the name the page showed. Opened afresh, it is called by the name in its own session file (the one you
+  gave it, else the one Claude Code made up, cut to 80 characters), and `Ended session` when the file holds none.
+  For the first seconds after the dashboard starts, these pages wait for its first look at the live sessions (15
+  seconds at most) and say `Reading…` meanwhile, so a start never shows `No agent online.` for a busy project.
 - **The raw line** behind a step (**Show raw**): the exact line of the session file, and of its result, as
   Claude Code wrote it, shown as indented JSON. A line longer than 256 KB is cut, says so, and is shown as it is,
   not indented (a cut line is no longer whole JSON).

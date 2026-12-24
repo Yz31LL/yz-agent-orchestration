@@ -236,7 +236,7 @@ test('the server builds the route, answers it, starts it, and hands the phone it
   // the first round waits for the first session scan to settle (well or not), so no card says Offline by mistake
   assert.match(src, /let sessionsRead = false/)
   const detect = src.slice(src.indexOf('const detectRoute = makeDetectRoute('), src.indexOf('/** Each agent'))
-  assert.match(detect, /\} finally \{\s*sessionsRead = true\s*\}/)
+  assert.match(detect, /\} finally \{\s*sessionsRead = true\s*markSessionsRead\(\)\s*\}/)
   assert.ok(round.indexOf('if (!sessionsRead) return prev') !== -1, 'the round returns the last answer until then')
   assert.ok(round.indexOf('if (!sessionsRead) return prev') < round.indexOf('await listWorktrees()'))
   assert.ok(src.slice(src.indexOf('startPhone({')).split('\n')[0].includes('projects: () => allProjectsRoute.snapshot()')) // the phone gets the kept round

@@ -394,3 +394,11 @@ Decided while planning and building Part 2 (2026-12-23). Each is a deliberate di
     the page's and drops an answer numbered by another scan, then reads again at once. `unread` is none of these:
     it keeps the steps. **Show raw** sends the epoch its steps were drawn under (`raw?session=&seq=&epoch=`), and a stale
     one answers 410 `This step can no longer be read.` before any line is read.
+15. **An ended session keeps a name.** The registry forgets a session when it closes, so its page was called
+    `Ended session`. The transcript scan now keeps the name Claude Code writes into the session file
+    (`custom-title`, the one the user gave, else `ai-title`; one line, 80 characters), and the lens uses it for a
+    session that has ended. A page, or the phone, that was open when the session ended keeps the name it showed.
+16. **Every zoom read waits for the first look at the live sessions** (15 seconds at most). Until that look the
+    server knows no session, and a read answered `No agent online.` for every project and `session ended` for a
+    running one in the seconds after a start. The refusals (a wrong method, a raw line for another Host) do not
+    wait.

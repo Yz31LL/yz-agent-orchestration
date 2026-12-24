@@ -206,6 +206,25 @@ test('agents: each live session of the project with its latest action and whethe
   assert.equal(broken[0].latest, null) // a scan that fails is no latest step, never a throw
 })
 
+test('steps: a session that has ended is called by the name its file holds, else Ended session; a live one keeps its own', async () => {
+  const live = [sess('a', 'C:/Work/Main')]
+  const scan = async file => ({ feed: FEED, feedFrom: 0, named: { 'old.jsonl': 'Master', 'a.jsonl': 'A NAME IN THE FILE' }[path.basename(file)] })
+  const ended = async id => (['old', 'bare'].includes(id) ? path.join(mainDir, `${id}.jsonl`) : null)
+  const lens = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan, ended, title: s => s.named })
+  assert.deepEqual((await lens.steps('old')).session, { sessionId: 'old', name: 'Master', ended: true })
+  assert.deepEqual((await lens.steps('bare')).session, { sessionId: 'bare', name: 'Ended session', ended: true }) // its file holds none
+  assert.deepEqual((await lens.steps('a')).session, { sessionId: 'a', name: 'Agent a', ended: false }) // a live session is named by the registry
+  // a reader that throws, or answers something that is not text, is no name; and with no reader handed in there is none
+  const throws = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan, ended, title: () => { throw new Error('x') } })
+  assert.equal((await throws.steps('old')).session.name, 'Ended session')
+  const odd = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan, ended, title: () => ({ not: 'text' }) })
+  assert.equal((await odd.steps('old')).session.name, 'Ended session')
+  assert.equal((await L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan, ended }).steps('old')).session.name, 'Ended session')
+  // a scan that cannot be read has no name either, and the answer is still the unread one
+  const blind = L.lensFor(MAIN, { root: ROOT, live, projects: PROJECTS, scan: async () => null, ended, title: s => s.named })
+  assert.deepEqual([(await blind.steps('old')).session.name, (await blind.steps('old')).unread], ['Ended session', true])
+})
+
 test('steps: a live session of this project is read; one of another project, a bad id and an unknown id find nothing', async () => {
   const live = [sess('a', 'C:/Work/Main'), sess('b', 'C:/Work/Main/packages/side')]
   const asked = []
