@@ -107,6 +107,7 @@
     }
 
     items.push({ kind: 'action', label: 'Ask', hint: 'Open the chat', run: () => w.Shell?.drawer?.open() })
+    items.push({ kind: 'action', label: 'Open inbox', hint: 'What waits for you, and the news', run: () => w.Inbox?.open() })
     // The Tickets page swaps the header Refresh for its own (#fxRefresh), which reads every ticket from
     // its source (a headless turn, so it can cost money); elsewhere the shell one rebuilds the page. The
     // label and hint come from the button it clicks, so the palette never names one action for another.
