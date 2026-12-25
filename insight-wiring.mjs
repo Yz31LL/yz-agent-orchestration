@@ -1,10 +1,11 @@
 // Master's insight bound to this machine: server.mjs makes it with ONE call and mounts its route with one line.
 //
 //   makeInsightServer({ port, cachedStatus, getStatus, relay, tokenRoute, predictRoute, prListRoute, present, sessionNames, labelOf })
-//     -> { route, start(), noteWork(what, ms) }
+//     -> { route, start(), noteWork(what, ms), health() }
 //     route       the routes (insight-routes.mjs): the digest, the suggestions, the watchdog
 //     start()     the watchdog, now and every minute (heal-runner.mjs), once the server listens
 //     noteWork    the server tells the watchdog what each request was and how long it took (the Server check)
+//     health      the watchdog's view, for the Inbox (inbox-wiring.mjs: a paused refresh, held deliveries)
 //
 // What it wires:
 // - THE DIGEST'S PROVIDERS (insight-gather.mjs): the files (insight-files.mjs) with the server's own in-memory stores
@@ -172,5 +173,5 @@ export function makeInsightServer({ port, cachedStatus, getStatus, relay, tokenR
     port, providers, runner, relay, procs, sources: { resume, nameOf: id => collections().find(c => c.id === id)?.name || null }, stateFile: HEAL_STATE_FILE,
     agents: () => agentLabels(graph()), learnDays: learnSettings(CONFIG.learn, () => {}).verdictAfterDays,
   })
-  return { route, start: () => runner.start(), noteWork: (what, ms) => runner.noteWork(what, ms) }
+  return { route, start: () => runner.start(), noteWork: (what, ms) => runner.noteWork(what, ms), health: () => runner.view() }
 }
