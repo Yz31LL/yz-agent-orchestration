@@ -185,6 +185,9 @@ test('a run that fails does not stop the next one and leaves no unhandled reject
   const unhandled = []
   const onUnhandled = e => unhandled.push(e)
   process.on('unhandledRejection', onUnhandled)
+  // a failed run is reported on the console (a painting bug must not vanish); stubbed so the output stays clean
+  const reported = []
+  window.console = { error: (...args) => reported.push(args) }
   try {
     const g = gated()
     const run = I.oneAtATime(g.fn)
@@ -192,6 +195,8 @@ test('a run that fails does not stop the next one and leaves no unhandled reject
     const b = run() // asked while the failing one is in flight
     g.pending.shift().fail(new Error('the dashboard answered 500.'))
     await a // resolves: a failed run is not the caller's to catch
+    assert.equal(reported.length, 1, 'the failure is reported once')
+    assert.equal(reported[0].at(-1).message, 'the dashboard answered 500.')
     await settle()
     assert.equal(g.calls, 2, 'the run asked for meanwhile still happens')
     g.pending.shift().ok()
@@ -202,10 +207,94 @@ test('a run that fails does not stop the next one and leaves no unhandled reject
     await sync()
     await sync()
     assert.equal(thrown, 2)
+    assert.equal(reported.length, 3, 'each failed run is reported once')
     await settle()
     await settle()
     assert.deepEqual(unhandled, [])
   } finally {
     process.off('unhandledRejection', onUnhandled)
+    delete window.console
   }
+})
+
+test('a failed run with no console at all is still held quietly', async () => {
+  assert.equal(window.console, undefined, 'the vm has no console')
+  let n = 0
+  const run = I.oneAtATime(() => { n++; throw new Error('boom.') })
+  await run()
+  await run()
+  assert.equal(n, 2)
+})
+
+test('a 200 that says ok false is a failure even with no sentence, and falls back to the plain one', async () => {
+  for (const body of [{ ok: false }, { ok: false, error: '' }]) {
+    const { fetchFn } = answering(200, body)
+    assert.deepEqual(plain(await I.runAction(ASK, 'retry', undefined, fetchFn)), { ok: false, error: 'It did not work (200). Try again.' }, JSON.stringify(body))
+  }
+})
+
+test('a stale reason is one sentence ending with a full stop, and an empty one has a plain fallback', () => {
+  assert.equal(I.sentence('Could not read the flows'), 'Could not read the flows.')
+  assert.equal(I.sentence('  the dashboard answered 503  '), 'the dashboard answered 503.')
+  for (const done of ['Could not read the flows.', 'Stop!', 'Is it running?']) assert.equal(I.sentence(done), done)
+  for (const empty of ['', '   ', null, undefined]) assert.equal(I.sentence(empty), 'the dashboard gave no reason.', String(empty))
+})
+
+// ═══ a busy row takes no second press: guarded(set, key, fn) holds the row from the POST to the end of the read after it ═══
+
+test('a second press on a busy row while the first is in flight never runs', async () => {
+  const busy = new Set()
+  let calls = 0
+  let release
+  const first = I.guarded(busy, 'ask:pay:n3', () => (calls++, new Promise(r => (release = r))))
+  const second = await I.guarded(busy, 'ask:pay:n3', () => (calls++, 'again'))
+  assert.equal(second, undefined, 'the second press does nothing')
+  assert.equal(calls, 1)
+  release('sent')
+  assert.equal(await first, 'sent', 'the first press resolves with what fn gave')
+})
+
+test('the row stays busy while fn is pending and is free once it has settled', async () => {
+  const busy = new Set()
+  let release
+  const p = I.guarded(busy, 'session:s1', () => new Promise(r => (release = r)))
+  assert.equal(busy.has('session:s1'), true)
+  await settle()
+  assert.equal(busy.has('session:s1'), true, 'still busy until fn settles (the read after the POST included)')
+  release()
+  await p
+  assert.equal(busy.has('session:s1'), false)
+})
+
+test('a row whose fn fails is free again, the failure reaches the caller, and the next press runs', async () => {
+  const busy = new Set()
+  await assert.rejects(I.guarded(busy, 'alert:x', async () => { throw new Error('painting broke.') }), /painting broke/)
+  assert.equal(busy.has('alert:x'), false)
+  await assert.rejects(I.guarded(busy, 'alert:x', () => { throw new Error('thrown at once.') }), /thrown at once/)
+  assert.equal(busy.has('alert:x'), false)
+  assert.equal(await I.guarded(busy, 'alert:x', async () => 'ran'), 'ran')
+})
+
+test('different rows run side by side', async () => {
+  const busy = new Set()
+  const releases = []
+  const a = I.guarded(busy, 'a', () => new Promise(r => releases.push(r)))
+  const b = I.guarded(busy, 'b', () => new Promise(r => releases.push(r)))
+  assert.equal(releases.length, 2, 'both started')
+  assert.deepEqual([...busy].sort(), ['a', 'b'])
+  releases.forEach(r => r('done'))
+  assert.deepEqual(await Promise.all([a, b]), ['done', 'done'])
+  assert.equal(busy.size, 0)
+})
+
+// ═══ a refusal goes with its row: errors for keys not in the new answer are dropped ═══
+
+test('errors are kept only for rows still in the inbox', () => {
+  const errors = { 'session:s1': 'Not waiting now.', 'ask:pay:n3': 'Agent 2 has no session open.', 'ticket:T-1': 'No.', 'alert:gone': 'Old.' }
+  const data = { now: [{ key: 'ask:pay:n3' }], later: [{ key: 'alert:other' }], tickets: [{ key: 'ticket:T-1' }], news: [{ key: 'session:s1' }] }
+  assert.deepEqual(plain(I.pruneErrors(errors, data)), { 'ask:pay:n3': 'Agent 2 has no session open.', 'ticket:T-1': 'No.' })
+  assert.deepEqual(plain(I.pruneErrors(errors, {})), {}, 'no rows: no errors')
+  assert.deepEqual(plain(I.pruneErrors({}, data)), {})
+  assert.deepEqual(plain(I.pruneErrors(undefined, data)), {})
+  assert.deepEqual(plain(I.pruneErrors(errors, { now: 'not a list', later: [null, { key: 'ask:pay:n3' }] })), { 'ask:pay:n3': 'Agent 2 has no session open.' })
 })

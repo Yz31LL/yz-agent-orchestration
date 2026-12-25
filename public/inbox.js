@@ -6,6 +6,10 @@
 //   actionCall(row, what, value)             { url, body }: the route that action ALREADY has, or null
 //   runAction(row, what, value, fetchFn)     POSTs it; { ok } or { ok: false, error: the dashboard's own sentence }
 //   repaint(el, html, doc)                   writes markup only when it changed, and keeps typed text and the cursor
+//   oneAtATime(fn)                           run(): one call of fn at a time, at most ONE more asked for meanwhile
+//   guarded(set, key, fn)                    fn only when key is not busy; key held until fn has settled
+//   pruneErrors(errors, data)                the row errors whose row is still in the answer
+//   sentence(s)                              s as one sentence ending with a full stop (the stale line)
 //
 //   LIVE:
 //   open({ tab, row }) / close(refocus) / toggle()    the panel; opening it closes Ask, and Ask closes it
@@ -50,8 +54,9 @@
     try {
       const r = await fetchFn(call.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(call.body) })
       const j = await r.json().catch(() => ({}))
-      // deliver answers 200 with ok false when the answer still did not reach the agent
-      if (!r.ok || (j?.ok === false && j.error)) return { ok: false, error: j?.error || `It did not work (${r.status}). Try again.` }
+      // deliver answers 200 with ok false when the answer still did not reach the agent; ok false with no
+      // sentence is still a no (a body that is not JSON at all is the one 200 taken as a yes)
+      if (!r.ok || j?.ok === false) return { ok: false, error: j?.error || `It did not work (${r.status}). Try again.` }
       return { ok: true }
     } catch {
       return { ok: false, error: 'Could not reach the dashboard. Check it is running, then try again.' }
@@ -93,8 +98,10 @@
       while (batch) {
         try {
           await fn()
-        } catch {
-          // the refresh says its own failure on the page (stale); here it must only not break the chain
+        } catch (e) {
+          // the refresh says its own failure on the page (stale); here it must not break the chain, but a bug
+          // thrown while painting must not vanish either: said on the console, when there is one
+          window.console?.error?.('Inbox: a refresh failed.', e)
         }
         for (const done of batch) done()
         // handed straight on in the same tick: no gap where a new run() could start a second call alongside
@@ -109,7 +116,43 @@
     })
   }
 
-  const api = { actionCall, runAction, repaint, oneAtATime, open() {}, close() {}, toggle() {}, refresh() {}, show() {}, mount() {}, unmount() {}, onChange: () => () => {}, data: null, isOpen: false }
+  /**
+   * Run `fn` for one row only when that row is not already busy: a second press while the first is in flight
+   * does nothing and resolves undefined. The key is taken off `set` only once fn has SETTLED, also when it
+   * throws or rejects; the failure is not swallowed, it goes on to the caller (act says it on the row).
+   * Why: an answer, a reply and a Retry are paid turns, and InboxView leaves a question's buttons pressable.
+   */
+  async function guarded(set, key, fn) {
+    if (set.has(key)) return undefined
+    set.add(key)
+    try {
+      return await fn()
+    } finally {
+      set.delete(key)
+    }
+  }
+
+  const list = v => (Array.isArray(v) ? v : [])
+
+  /**
+   * The row errors to keep after a refresh: only those whose row is still in the answer (now, later, tickets).
+   * A key that comes back later (session:<id> on its next question) must not show the old refusal.
+   */
+  function pruneErrors(errors, data) {
+    const keys = new Set([...list(data?.now), ...list(data?.later), ...list(data?.tickets)].map(r => r?.key))
+    return Object.fromEntries(Object.entries(errors || {}).filter(([k]) => keys.has(k)))
+  }
+
+  /**
+   * InboxView draws `Could not refresh the inbox: <stale> This is the last list.`, so stale is always ONE sentence
+   * ending with a full stop, whether it is ours, the dashboard's `error` or an exception's message.
+   */
+  function sentence(s) {
+    const t = String(s ?? '').trim()
+    return !t ? 'the dashboard gave no reason.' : /[.!?]$/.test(t) ? t : `${t}.`
+  }
+
+  const api = { actionCall, runAction, repaint, oneAtATime, guarded, pruneErrors, sentence, open() {}, close() {}, toggle() {}, refresh() {}, show() {}, mount() {}, unmount() {}, onChange: () => () => {}, data: null, isOpen: false }
   window.Inbox = api
   if (!window.document) return
 
@@ -118,13 +161,6 @@
   const doc = window.document
   const V = window.InboxView
   const POLL_MS = 15_000
-  const list = v => (Array.isArray(v) ? v : [])
-  // InboxView draws `Could not refresh the inbox: <stale> This is the last list.`, so stale is always ONE sentence
-  // ending with a full stop, whether it is ours, the dashboard's `error` or an exception's message.
-  const sentence = s => {
-    const t = String(s ?? '').trim()
-    return !t ? 'the dashboard gave no reason.' : /[.!?]$/.test(t) ? t : `${t}.`
-  }
   const button = doc.getElementById('pageInbox')
   const panel = doc.createElement('aside')
   panel.id = 'inboxPanel'
@@ -199,6 +235,9 @@
       if (!j || !Array.isArray(j.now)) throw new Error('the dashboard did not send the inbox.')
       data = j
       stale = ''
+      // a refusal goes with its row: a key that comes back later must not show the old one. (ui.busy is NOT
+      // pruned: each key there is taken off by guarded itself, and pruning it would free a row mid-action.)
+      ui.errors = pruneErrors(ui.errors, j)
     } catch (e) {
       stale = sentence(e instanceof TypeError ? 'the dashboard could not be reached.' : e?.message || e)
     }
@@ -210,24 +249,40 @@
   /**
    * One quick action on one row: the row is switched off while it runs, a refusal is said under it, then everything
    * reads again. ⚠️ EVERY send for a row comes through here (the answer buttons, the ask text field, the reply form,
-   * the act buttons, Retry), so the busy guard below is the ONE thing that stops a second paid turn: InboxView
+   * the act buttons, Retry), so guarded(ui.busy, row.key) is the ONE thing that stops a second paid turn: InboxView
    * leaves an ask row's [data-answer] buttons and its form[data-text] pressable while the answer is being sent.
    */
   async function act(row, what, value) {
-    if (!row || ui.busy.has(row.key)) return
-    ui.busy.add(row.key)
-    delete ui.errors[row.key]
-    paint()
-    const r = await runAction(row, what, value, (url, init) => fetch(url, init))
-    ui.busy.delete(row.key)
-    if (r.ok) {
-      // what was typed for this row went out: clear it, or the redraw would carry it into the next question
-      for (const el of surfaces.keys()) el.querySelectorAll(`[data-ib-row="${CSS.escape(row.key)}"] [data-key]`).forEach(i => (i.value = ''))
-    } else {
-      ui.errors[row.key] = r.error
+    if (!row) return
+    const key = row.key
+    let r
+    try {
+      r = await guarded(ui.busy, key, async () => {
+        delete ui.errors[key]
+        paint()
+        const done = await runAction(row, what, value, (url, init) => fetch(url, init))
+        if (done.ok) {
+          // what was typed for this row went out: clear it, or the redraw would carry it into the next question
+          for (const el of surfaces.keys()) el.querySelectorAll(`[data-ib-row="${CSS.escape(key)}"] [data-key]`).forEach(i => (i.value = ''))
+        } else {
+          ui.errors[key] = done.error
+        }
+        // ⚠️ STILL busy here, on purpose: until the list that FOLLOWS the action lands, the row is on screen with
+        // its controls, and a held Enter, a fast second Yes or a Retry repainted by a poll that was already in
+        // flight would send it again. refresh is oneAtATime, so the run awaited here STARTED after the POST
+        // settled (a poll in flight finishes first, then ONE more run): the list it paints already carries this
+        // action's outcome. It never rejects, so a failed read frees the row as well.
+        await refresh()
+        return done
+      })
+      if (r === undefined) return // that row is busy already: a second press does nothing
+    } catch (e) {
+      // a bug (most likely while painting): guarded has freed the row; the POST may or may not have gone out
+      window.console?.error?.('Inbox: an action failed.', e)
+      ui.errors[key] = 'Something went wrong in the inbox. Reload the page to see whether it went out.'
     }
-    await refresh()
-    if (!r.ok) return
+    paint() // the row is free again: its controls are drawn live
+    if (!r?.ok) return
     // the pages that show the same thing read again now, not 15 seconds later
     window.FlowsView?.load?.()
     window.HumanReview?.refresh?.()
@@ -322,11 +377,13 @@
   }
 
   function onSubmit(e) {
+    // every form in an inbox surface is the inbox's own: never a native submit (a page reload), even when its row
+    // has gone from the data
+    e.preventDefault()
     // BOTH forms of a question are form[data-text]: a text question's one field, and the "Or write your own
     // answer" field under a yes/no question's buttons (FlowBoard.askControls). Through act's guard.
     const text = e.target.closest?.('form[data-text]')
     if (text && rowOf(text)) {
-      e.preventDefault()
       e.stopPropagation()
       const value = String(new FormData(text).get('answer') || '').trim()
       if (value) act(rowOf(text), 'answer', value)
@@ -335,7 +392,6 @@
     // a waiting session's reply: through act's guard
     const reply = e.target.closest?.('form[data-ib-reply]')
     if (!reply) return
-    e.preventDefault()
     e.stopPropagation()
     const area = reply.querySelector('textarea')
     const value = area.value.trim()
@@ -371,6 +427,7 @@
   }
   function unmount(el) {
     surfaces.delete(el)
+    delete el._ibHtml // its markup is no longer ours to know: the next mount writes it again, whatever is there
   }
   function onChange(fn) {
     listeners.add(fn)
