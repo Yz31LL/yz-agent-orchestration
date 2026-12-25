@@ -9,7 +9,8 @@
 //   newsHtml(data, { now })                  the news lines and Mark read
 //   tabsHtml(counts, tab, id)                the two real tabs
 //   panelHtml(data, state) / pageHtml(data, state)   state: { tab, filter, now, ui }
-//   ui: { busy: Set of row keys being acted on, errors: { <row key>: the dashboard's sentence } }
+//   ui: { busy: Set of row keys being acted on, sent: Map of row keys whose action went out (optional),
+//         errors: { <row key>: the dashboard's sentence } }
 //
 // What inbox.js listens for: data-ib-open="<row or line key>", data-ib-act="<what>", form[data-ib-reply],
 // data-ib-tab, data-ib-chip, data-ib-read, data-ib-close, data-ib-all, and FlowBoard.askControls' own
@@ -59,49 +60,49 @@
   }
 
   /** Open: a button the live half resolves by the row's key, or for a pull request a link out (https only). */
-  function openHtml(r, dis) {
+  function openHtml(r) {
     if (r.open?.to === 'url') return https(r.open.href) ? `<a class="ib-open" href="${esc(r.open.href)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''
-    return `<button type="button" class="ib-open" data-ib-open="${esc(r.key)}"${dis}>Open</button>`
+    return `<button type="button" class="ib-open" data-ib-open="${esc(r.key)}">Open</button>`
   }
-  const actHtml = (what, label, dis, cls = '') => `<button type="button"${cls ? ` class="${cls}"` : ''} data-ib-act="${what}"${dis}>${label}</button>`
+  const actHtml = (what, label, cls = '') => `<button type="button"${cls ? ` class="${cls}"` : ''} data-ib-act="${what}">${label}</button>`
   const acts = html => `<div class="ib-acts">${html}</div>`
   const cost = what => `<p class="ib-cost">${COST[what]}</p>`
 
   /** A waiting session: a reply box for a question (and how the last reply went); a permission prompt only opens. */
-  function replyHtml(r, dis) {
-    if (r.wait !== 'question') return `<p class="ib-note">Approve or deny it in VS Code: a message cannot press the button.</p>${acts(openHtml(r, dis))}`
+  function replyHtml(r) {
+    if (r.wait !== 'question') return `<p class="ib-note">Approve or deny it in VS Code: a message cannot press the button.</p>${acts(openHtml(r))}`
     const id = esc(r.sessionId)
     const rep = r.reply
     const sending = rep?.status === 'sending'
-    const off = sending ? ' disabled' : dis
+    const off = sending ? ' disabled' : ''
     const state = !rep ? ''
       : sending ? '<p class="ib-state">Sending your reply…</p>'
       : rep.status === 'sent' ? `<p class="ib-state is-sent">Sent ${esc(shellAgo(rep.sentAt))}. This clears once the session picks it up.</p>`
-      : `<p class="ib-state is-failed">Not delivered: ${esc(rep.error || 'the message did not go out')}. ${actHtml('reply-retry', 'Retry', dis, 'link')}</p>`
+      : `<p class="ib-state is-failed">Not delivered: ${esc(rep.error || 'the message did not go out')}. ${actHtml('reply-retry', 'Retry', 'link')}</p>`
     return `<form class="ib-reply" data-ib-reply="${id}"><textarea name="reply" rows="2" maxlength="2000" data-key="ibreply:${id}" aria-label="Your reply to ${esc(r.title)}" placeholder="Your reply. Enter sends, Shift+Enter adds a line."${off}></textarea>` +
       `<button type="submit" class="primary"${off}>Send</button></form>${state}${cost('reply')}`
   }
 
-  function actionHtml(r, ui) {
-    const dis = ui?.busy?.has?.(r.key) ? ' disabled' : ''
+  /** A row's controls. rowHtml wraps them in ONE fieldset, switched off while the row is busy or sent. */
+  function actionHtml(r) {
     switch (r.action) {
       case 'answer': {
         const a = r.ask || {}
         const controls = window.FlowBoard?.askControls({ id: r.flowId }, { id: r.nodeId, kind: a.kind, yes: a.yes, no: a.no, answer: null }, 'ib') || ''
         return `<div class="ib-ask" data-flow="${esc(r.flowId)}"><p class="ib-q">${esc(a.title || '')}</p>${acts(controls)}</div>${cost('answer')}`
       }
-      case 'reply': return replyHtml(r, dis)
-      case 'retry': return acts(actHtml('retry', 'Retry', dis, 'primary') + openHtml(r, dis)) + cost('retry')
+      case 'reply': return replyHtml(r)
+      case 'retry': return acts(actHtml('retry', 'Retry', 'primary') + openHtml(r)) + cost('retry')
       case 'complete': {
         const tick = window.CompletedView?.tickHtml({ id: r.flowId, title: r.title }) || ''
         const pr = r.pr && https(r.pr.url) ? `<a class="link" href="${esc(r.pr.url)}" target="_blank" rel="noopener noreferrer">${esc(r.pr.label)}</a>` : ''
-        return acts(tick + pr + openHtml(r, dis))
+        return acts(tick + pr + openHtml(r))
       }
-      case 'dismiss': return acts(actHtml('dismiss', 'Dismiss for today', dis) + (r.snooze ? actHtml('snooze', 'Snooze a week', dis) : '') + openHtml(r, dis))
-      case 'resume': return acts(actHtml('resume', 'Resume', dis, 'primary') + openHtml(r, dis))
-      case 'release': return acts(actHtml('release', 'Release', dis, 'primary') + openHtml(r, dis))
-      case 'decide': return acts(actHtml('accept', r.rule ? 'Accept as a note' : 'Accept', dis, 'primary') + actHtml('reject', 'Reject', dis) + openHtml(r, dis))
-      default: return r.kind === 'session' ? replyHtml(r, dis) : acts(openHtml(r, dis))
+      case 'dismiss': return acts(actHtml('dismiss', 'Dismiss for today') + (r.snooze ? actHtml('snooze', 'Snooze a week') : '') + openHtml(r))
+      case 'resume': return acts(actHtml('resume', 'Resume', 'primary') + openHtml(r))
+      case 'release': return acts(actHtml('release', 'Release', 'primary') + openHtml(r))
+      case 'decide': return acts(actHtml('accept', r.rule ? 'Accept as a note' : 'Accept', 'primary') + actHtml('reject', 'Reject') + openHtml(r))
+      default: return r.kind === 'session' ? replyHtml(r) : acts(openHtml(r))
     }
   }
 
@@ -110,8 +111,13 @@
     const meta = [`<span class="ib-kind k-${esc(r.kind)}">${esc(kindWord(r))}</span>`, r.from ? esc(r.from) : '', waited ? `waiting ${esc(waited)}` : ''].filter(Boolean)
     const title = r.open?.to === 'url' ? `<span class="ib-title">${esc(r.title)}</span>` : `<button type="button" class="link ib-title" data-ib-open="${esc(r.key)}">${esc(r.title)}</button>`
     const error = o.ui?.errors?.[r.key]
+    // ⚠️ busy (being sent) or sent (went out, the list not read since): EVERY control of the row is off, the
+    // question's own buttons and fields (FlowBoard.askControls) and the reply form included; ui.sent may be absent
+    const sent = !!o.ui?.sent?.has?.(r.key)
+    const off = sent || !!o.ui?.busy?.has?.(r.key)
     return `<li class="ib-row k-${esc(r.kind)}" data-ib-row="${esc(r.key)}"><div class="ib-top">${title}<span class="ib-meta">${meta.join('<span aria-hidden="true">·</span>')}</span></div>` +
-      (r.reason ? `<p class="ib-why">${esc(r.reason)}</p>` : '') + actionHtml(r, o.ui) + (error ? `<p class="ib-error" role="alert">${esc(error)}</p>` : '') + '</li>'
+      (r.reason ? `<p class="ib-why">${esc(r.reason)}</p>` : '') + `<fieldset class="ib-do"${off ? ' disabled' : ''}>${actionHtml(r)}</fieldset>` +
+      (sent ? '<p class="ib-state is-sent">Sent. The list has not refreshed yet.</p>' : '') + (error ? `<p class="ib-error" role="alert">${esc(error)}</p>` : '') + '</li>'
   }
 
   // ═══ Waiting for you ═══

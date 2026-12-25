@@ -127,7 +127,8 @@ test('everything an agent or a file wrote is escaped; a busy row is switched off
   assert.doesNotMatch(nasty, /<img|<script>/)
   assert.match(nasty, /data-ib-row="blocked:&quot;x"/)
   const busy = row(ALERT, { ui: { busy: new Set(['alert:stuck:idx:build']), errors: {} } })
-  assert.equal(count(busy, / disabled/g), 3) // Dismiss, Snooze, Open
+  assert.match(busy, /<fieldset class="ib-do" disabled><div class="ib-acts"><button type="button" data-ib-act="dismiss">Dismiss for today<\/button><button type="button" data-ib-act="snooze">Snooze a week<\/button><button type="button" class="ib-open" data-ib-open="alert:stuck:idx:build">Open<\/button><\/div><\/fieldset>/) // Dismiss, Snooze, Open
+  assert.equal(count(busy, / disabled/g), 1, 'switched off once, by the fieldset')
   const failed = row(ALERT, { ui: { busy: new Set(), errors: { 'alert:stuck:idx:build': 'That alert no longer <stands>.' } } })
   assert.match(failed, /<p class="ib-error" role="alert">That alert no longer &lt;stands&gt;\.<\/p><\/li>$/)
 })
@@ -216,4 +217,54 @@ test('the panel has a head with Close and a foot with See all; the page is the s
   assert.doesNotMatch(page, /ib-head|ib-foot/)
   assert.match(page, /id="ibpPane"/)
   assert.match(page, /data-ib-chip="all"/)
+})
+
+// ═══ a busy or sent row is switched off as a whole, and a sent row says so ═══
+
+const SENT_LINE = '<p class="ib-state is-sent">Sent. The list has not refreshed yet.</p>'
+const ui = (busy = [], sent = []) => ({ busy: new Set(busy), sent: new Map(sent.map(k => [k, 1])), errors: {} })
+/** The controls of a row: everything between its fieldset tags, and whether that fieldset is switched off. */
+const fieldset = h => /<fieldset class="ib-do"( disabled)?>(.*)<\/fieldset>/s.exec(h)
+
+test('a busy row has every control switched off: a question, its own answer field, a reply and an act row', () => {
+  for (const r of [ASK, TEXT_ASK, SESSION, UNDELIVERED, ALERT]) {
+    const h = row(r, { now: 0, ui: ui([r.key]) })
+    const f = fieldset(h)
+    assert.ok(f, r.key)
+    assert.equal(f[1], ' disabled', r.key)
+    assert.ok(f[2].includes(r.action === 'answer' ? (r.ask.kind === 'text' ? 'data-text=' : 'data-answer="yes"') : r.action === 'reply' ? 'data-ib-reply=' : 'data-ib-act='), `${r.key}: its controls sit inside`)
+    assert.doesNotMatch(h, /Sent\. The list has not refreshed yet\./, `${r.key}: busy alone says nothing`)
+  }
+  const ask = fieldset(row(ASK, { ui: ui([ASK.key]) }))[2]
+  assert.match(ask, /data-answer="yes"[\s\S]*data-answer="no"[\s\S]*data-text=/, 'both answer buttons and the write-your-own field')
+})
+
+test('a sent row is switched off and carries one short line saying so', () => {
+  for (const r of [ASK, SESSION, UNDELIVERED]) {
+    const h = row(r, { ui: ui([], [r.key]) })
+    assert.equal(fieldset(h)[1], ' disabled', r.key)
+    assert.equal(count(h, /Sent\. The list has not refreshed yet\./g), 1, r.key)
+    assert.ok(h.indexOf('</fieldset>') < h.indexOf(SENT_LINE), `${r.key}: the line sits after its controls`)
+  }
+  assert.equal(count(row(ASK, { ui: ui([ASK.key], [ASK.key]) }), /Sent\. The list/g), 1, 'busy and sent: still one line')
+})
+
+test('a free row has neither, and a caller with no sent at all is taken as nothing sent', () => {
+  for (const o of [{ ui: ui() }, { ui: { busy: new Set(), errors: {} } }, { ui: undefined }, {}]) {
+    for (const r of [ASK, SESSION, ALERT]) {
+      const h = row(r, o)
+      assert.equal(fieldset(h)?.[1], undefined, `${r.key}: not switched off`)
+      assert.doesNotMatch(h, /Sent\. The list has not refreshed yet\./)
+    }
+  }
+  assert.equal(fieldset(row(ALERT, { ui: ui(['other']) }))[1], undefined, 'another row being busy does not switch this one off')
+})
+
+test('the fieldset draws nothing of its own, and the row title takes the ink colour over button.link', () => {
+  const css = read('inbox.css')
+  const rule = /\.ib-do \{([^}]*)\}/.exec(css)?.[1] || ''
+  for (const p of [/border: 0/, /padding: 0/, /margin: 0/, /min-width: 0/]) assert.match(rule, p)
+  // two classes beat button.link (a tag and a class) in styles.css; one class alone loses its colour to it
+  assert.match(css, /\.ib-row \.ib-title \{[^}]*color: var\(--ink\)/)
+  assert.doesNotMatch(css, /(^|\n)\.ib-title \{/, 'no single-class rule left to lose')
 })

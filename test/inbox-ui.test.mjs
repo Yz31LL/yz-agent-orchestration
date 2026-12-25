@@ -298,3 +298,190 @@ test('errors are kept only for rows still in the inbox', () => {
   assert.deepEqual(plain(I.pruneErrors(undefined, data)), {})
   assert.deepEqual(plain(I.pruneErrors(errors, { now: 'not a list', later: [null, { key: 'ask:pay:n3' }] })), { 'ask:pay:n3': 'Agent 2 has no session open.' })
 })
+
+// ═══ a sent row stays locked until a read that BEGAN after the send has worked: sendThenRead + pruneSent ═══
+
+const KEY = 'ask:pay:n3'
+/** One action the test settles by hand: its send, the read after it, and `reads`, the page's read counter. */
+function sending() {
+  const s = { busy: new Set(), sent: new Map(), reads: 0, sends: 0, sendDone: null, readDone: null, readFail: null }
+  s.go = (key = KEY) => I.sendThenRead({
+    busy: s.busy, sent: s.sent, key, readNo: () => s.reads,
+    send: () => (s.sends++, new Promise(r => (s.sendDone = r))),
+    read: () => new Promise((r, j) => ((s.readDone = r), (s.readFail = j))),
+  })
+  return s
+}
+const LISTED = { now: [{ key: KEY }], later: [], tickets: [] }
+
+test('the row is busy from the send until the read after it has settled, and a second press meanwhile sends nothing', async () => {
+  const s = sending()
+  const first = s.go()
+  assert.equal(s.busy.has(KEY), true, 'busy from the start of the send')
+  assert.equal(await s.go(), undefined, 'a second press during the send does nothing')
+  assert.equal(s.sends, 1)
+  s.sendDone({ ok: false, error: 'No.' })
+  await settle()
+  assert.equal(s.busy.has(KEY), true, 'still busy while the read after the send is in flight')
+  assert.equal(await s.go(), undefined, 'a second press during the read does nothing')
+  assert.equal(s.sends, 1)
+  s.readDone()
+  assert.deepEqual(plain(await first), { ok: false, error: 'No.' })
+  assert.equal(s.busy.has(KEY), false, 'free once the read has settled')
+})
+
+test('a refused send is not sent: nothing is kept in sent, and the row can be tried again', async () => {
+  const s = sending()
+  const first = s.go()
+  s.sendDone({ ok: false, error: 'That session is not waiting now.' })
+  await settle()
+  s.readDone()
+  await first
+  assert.equal(s.sent.size, 0)
+  void s.go()
+  assert.equal(s.sends, 2, 'the next press sends')
+})
+
+test('after an ok send and a FAILED read the row stays locked as sent, and a further press sends nothing', async () => {
+  const s = sending()
+  s.reads = 4
+  const first = s.go()
+  s.sendDone({ ok: true })
+  await settle()
+  assert.equal(s.sent.get(KEY), 4, 'marked with the read number at the moment the send settled')
+  s.readDone() // the read failed: the page prunes nothing
+  assert.deepEqual(plain(await first), { ok: true })
+  assert.equal(s.busy.has(KEY), false)
+  assert.equal(s.sent.has(KEY), true, 'still locked')
+  assert.equal(await s.go(), undefined)
+  assert.equal(s.sends, 1, 'nothing was sent again')
+  // a read that throws (never the page's refresh, but a bug) leaves it locked too, and reaches the caller
+  const t = sending()
+  const p = t.go()
+  t.sendDone({ ok: true })
+  await settle()
+  t.readFail(new Error('painting broke.'))
+  await assert.rejects(p, /painting broke/)
+  assert.equal(t.busy.has(KEY), false)
+  assert.equal(t.sent.has(KEY), true)
+})
+
+test('after an ok send, a good read that began BEFORE the send settled does not unlock; one that began after does', async () => {
+  const s = sending()
+  s.reads = 1 // a poll is in flight: it began before the send (its number is 1)
+  const first = s.go()
+  s.reads = 2 // another read began during the send: still not after it
+  s.sendDone({ ok: true })
+  await settle()
+  assert.equal(s.sent.get(KEY), 2)
+  I.pruneSent(s.sent, LISTED, 1)
+  assert.equal(s.sent.has(KEY), true, 'the poll that began before the send does not unlock')
+  I.pruneSent(s.sent, LISTED, 2)
+  assert.equal(s.sent.has(KEY), true, 'nor does the read that began during it')
+  I.pruneSent(s.sent, LISTED, 3)
+  assert.equal(s.sent.has(KEY), false, 'the read that began after the send unlocks')
+  s.readDone()
+  await first
+})
+
+test('a sent row that is no longer in a good list is dropped (nothing left to lock); others stay; the Map is the same one', () => {
+  const sent = new Map([[KEY, 5], ['session:s1', 5], ['alert:x', 1]])
+  const same = sent
+  I.pruneSent(sent, { now: [{ key: 'session:s1' }], later: [{ key: 'alert:x' }], tickets: [] }, 3)
+  assert.equal(sent, same, 'changed in place: an action in flight holds this Map')
+  assert.deepEqual([...sent.entries()], [['session:s1', 5]], 'the gone row is dropped, the read before 3 unlocked alert:x')
+  I.pruneSent(sent, null, 9)
+  assert.equal(sent.size, 0)
+})
+
+test('a read that failed is said in words a person can read: a time-out, a dashboard out of reach, or its own sentence', () => {
+  const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+  assert.equal(I.readFailure(timeout), 'the dashboard did not answer within 30 seconds.')
+  assert.equal(I.readFailure(new DOMException('The operation was aborted.', 'AbortError')), 'the dashboard did not answer within 30 seconds.')
+  assert.doesNotMatch(I.readFailure(timeout), /aborted/)
+  assert.equal(I.readFailure(new TypeError('Failed to fetch')), 'the dashboard could not be reached.')
+  assert.equal(I.readFailure(new Error('the dashboard answered 500')), 'the dashboard answered 500.')
+  assert.equal(I.readFailure(undefined), 'the dashboard gave no reason.')
+})
+
+// ═══ a refusal whose row has gone is said in a toast, since the row cannot say it ═══
+
+test('a refusal is toasted only when its row has gone, and a typed reply or answer says it was not sent', () => {
+  const no = { ok: false, error: 'That session is not waiting on a question now' }
+  assert.equal(I.refusalNotice({ done: no, what: 'reply', present: true }), '', 'the row is there: it says it')
+  assert.equal(I.refusalNotice({ done: no, what: 'dismiss', present: false }), 'That session is not waiting on a question now.')
+  assert.equal(I.refusalNotice({ done: no, what: 'reply', present: false }), 'That session is not waiting on a question now. Your reply was not sent.')
+  assert.equal(I.refusalNotice({ done: no, what: 'answer', typed: true, present: false }), 'That session is not waiting on a question now. Your answer was not sent.')
+  assert.equal(I.refusalNotice({ done: no, what: 'answer', typed: false, present: false }), 'That session is not waiting on a question now.', 'a button answer has no text to lose')
+  assert.equal(I.refusalNotice({ done: { ok: true }, what: 'reply', present: false }), '', 'it went out: nothing to say')
+  assert.equal(I.refusalNotice({ done: undefined, what: 'reply', present: false }), '', 'a second press that did nothing')
+})
+
+// ═══ an open Completed question survives a redraw of its row ═══
+
+/** A row with a Completed tick: its confirm box, the tick, and the yes (Completed) and Cancel buttons. */
+function tickRow(key, open = false) {
+  const btn = name => ({ name, focused: false, focus() { this.focused = true } })
+  const t = { tick: btn('tick'), yes: btn('yes'), no: btn('no') }
+  t.box = {
+    open,
+    classList: { contains: c => c === 'is-open' && t.box.open },
+    querySelector: s => ({ '[data-cv-ask]': t.tick, '[data-cv-yes]': t.yes, '[data-cv-no]': t.no })[s] || null,
+    closest: s => (s === '[data-ib-row]' ? t.li : null),
+  }
+  t.li = { dataset: { ibRow: key }, querySelector: s => (s === '.cv-confirm' ? t.box : null) }
+  return t
+}
+/** A surface holding rows: what querySelectorAll finds by selector, swapped for `next` when its markup is written. */
+function rowSurface(rows) {
+  const el = {
+    rows, next: [],
+    querySelectorAll: s => (s === '.cv-confirm' ? el.rows.map(r => r.box) : s === '[data-ib-row]' ? el.rows.map(r => r.li) : []),
+    contains: x => el.rows.some(r => [r.tick, r.yes, r.no].includes(x)),
+    set innerHTML(v) { el.rows = el.next },
+  }
+  return el
+}
+/** CompletedView.openConfirm as the live half passes it: records each call, and opens the box. */
+function opener() {
+  const calls = []
+  const fn = (box, on, move) => (calls.push([box, on, move]), (box.open = on))
+  return { calls, fn }
+}
+
+test('an open Completed question is open again after a redraw while its row stays, without taking the focus', () => {
+  const old = tickRow('output:inv', true)
+  const el = rowSurface([old])
+  const fresh = tickRow('output:inv')
+  el.next = [fresh]
+  const o = opener()
+  const elsewhere = { name: 'search box' }
+  assert.equal(I.repaint(el, '<p>waiting 4m</p>', { activeElement: elsewhere }, { openConfirm: o.fn }), true)
+  assert.deepEqual(o.calls, [[fresh.box, true, false]], 'opened with the move of the focus switched off')
+  assert.equal(fresh.box.open, true)
+  assert.deepEqual([fresh.tick, fresh.yes, fresh.no].map(b => b.focused), [false, false, false], 'nothing else has its focus taken')
+})
+
+test('a question whose row went away is simply gone, and a closed one stays closed', () => {
+  const gone = tickRow('output:inv', true)
+  const el = rowSurface([gone, tickRow('output:other')])
+  const other = tickRow('output:other')
+  el.next = [other]
+  const o = opener()
+  I.repaint(el, '<p>b</p>', {}, { openConfirm: o.fn })
+  assert.deepEqual(o.calls, [], 'no row for the open one, and the other was closed')
+  assert.equal(other.box.open, false)
+})
+
+test('the focus on Cancel or on Completed inside an open question is on the same button after the redraw', () => {
+  for (const which of ['no', 'yes']) {
+    const old = tickRow('output:inv', true)
+    const el = rowSurface([old])
+    const fresh = tickRow('output:inv')
+    el.next = [fresh]
+    const o = opener()
+    I.repaint(el, `<p>${which}</p>`, { activeElement: old[which] }, { openConfirm: o.fn })
+    assert.equal(fresh.box.open, true, which)
+    assert.deepEqual([fresh.tick, fresh.yes, fresh.no].map(b => b.focused), [false, which === 'yes', which === 'no'], which)
+  }
+})

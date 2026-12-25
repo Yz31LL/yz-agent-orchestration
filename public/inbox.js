@@ -5,11 +5,14 @@
 //   PURE (before the document check, so test/inbox-ui.test.mjs runs them in a vm):
 //   actionCall(row, what, value)             { url, body }: the route that action ALREADY has, or null
 //   runAction(row, what, value, fetchFn)     POSTs it; { ok } or { ok: false, error: the dashboard's own sentence }
-//   repaint(el, html, doc)                   writes markup only when it changed, and keeps typed text and the cursor
+//   repaint(el, html, doc, { openConfirm })  writes markup only when it changed; keeps typed text, focus, an open Completed
 //   oneAtATime(fn)                           run(): one call of fn at a time, at most ONE more asked for meanwhile
 //   guarded(set, key, fn)                    fn only when key is not busy; key held until fn has settled
+//   sendThenRead({ busy, sent, key, send, read, readNo })   one action; a send that went out stays locked in `sent`
+//   pruneSent(sent, data, readNo)            after a GOOD read: frees the rows sent before it began, and the gone
 //   pruneErrors(errors, data)                the row errors whose row is still in the answer
-//   sentence(s)                              s as one sentence ending with a full stop (the stale line)
+//   refusalNotice({ done, what, typed, present })   the toast for a refusal whose row has gone, or ''
+//   sentence(s) / readFailure(e)             one sentence ending with a full stop; why a read failed (the stale line)
 //
 //   LIVE:
 //   open({ tab, row }) / close(refocus) / toggle()    the panel; opening it closes Ask, and Ask closes it
@@ -66,18 +69,29 @@
   /**
    * Write `html` into `el` only when it changed (an unchanged surface keeps an open question, the scroll and the
    * cursor), and carry what was typed in its [data-key] fields, and the focus on one, over the swap.
+   * `openConfirm` (CompletedView.openConfirm): an open Completed question whose row stays is opened again, with the
+   * focus on its Completed or Cancel put back; its state is in the DOM, so `waiting 3m` -> `4m` would close it.
    */
-  function repaint(el, html, doc) {
+  function repaint(el, html, doc, { openConfirm } = {}) {
     if (el._ibHtml === html) return false
     const fields = () => [...el.querySelectorAll('[data-key]')]
     const typed = new Map(fields().map(i => [i.dataset.key, i.value]))
     const active = doc?.activeElement
     const focus = active?.dataset?.key && el.contains(active) ? active.dataset.key : null
+    const asked = typeof openConfirm !== 'function' ? [] : [...el.querySelectorAll('.cv-confirm')].filter(b => b.classList.contains('is-open'))
+      .map(b => ({ row: b.closest('[data-ib-row]')?.dataset.ibRow, on: ['[data-cv-yes]', '[data-cv-no]'].find(s => active && b.querySelector(s) === active) }))
+      .filter(a => a.row != null)
     el._ibHtml = html
     el.innerHTML = html
     for (const i of fields()) {
       if (typed.has(i.dataset.key)) i.value = typed.get(i.dataset.key)
       if (focus && i.dataset.key === focus) i.focus()
+    }
+    for (const a of asked) {
+      const box = [...el.querySelectorAll('[data-ib-row]')].find(li => li.dataset.ibRow === a.row)?.querySelector('.cv-confirm')
+      if (!box) continue // its row went: the question goes with it
+      openConfirm(box, true, false)
+      if (a.on) box.querySelector(a.on)?.focus({ preventScroll: true })
     }
     return true
   }
@@ -120,7 +134,7 @@
    * Run `fn` for one row only when that row is not already busy: a second press while the first is in flight
    * does nothing and resolves undefined. The key is taken off `set` only once fn has SETTLED, also when it
    * throws or rejects; the failure is not swallowed, it goes on to the caller (act says it on the row).
-   * Why: an answer, a reply and a Retry are paid turns, and InboxView leaves a question's buttons pressable.
+   * Why: an answer, a reply and a Retry are paid turns. sendThenRead builds on it.
    */
   async function guarded(set, key, fn) {
     if (set.has(key)) return undefined
@@ -132,15 +146,48 @@
     }
   }
 
+  /**
+   * One action on one row: `key` is busy from the start of `send` until `read` has settled (a press meanwhile does
+   * nothing and resolves undefined). A send that WENT OUT (`ok`) also puts the key in `sent` with `readNo()` as it
+   * settled, until pruneSent sees a good read numbered higher: a failed read keeps it locked, since the stale list
+   * still shows its question or Retry and a second press would pay again. A refused send frees the row after the read.
+   */
+  async function sendThenRead({ busy, sent, key, send, read, readNo }) {
+    if (sent.has(key)) return undefined
+    return guarded(busy, key, async () => {
+      const done = await send()
+      if (done?.ok) sent.set(key, readNo())
+      await read() // ⚠️ inside the guard, on purpose: see act
+      return done
+    })
+  }
+
   const list = v => (Array.isArray(v) ? v : [])
+  const rowKeys = data => new Set([...list(data?.now), ...list(data?.later), ...list(data?.tickets)].map(r => r?.key))
+
+  /**
+   * After a GOOD read numbered `readNo`: unlock the sent rows that read covers (sent before it began), and drop those
+   * whose row is not in the list (nothing left to lock). Changed IN PLACE: an action in flight holds this Map.
+   */
+  function pruneSent(sent, data, readNo) {
+    const keys = rowKeys(data)
+    for (const [k, n] of sent) if (n < readNo || !keys.has(k)) sent.delete(k)
+  }
 
   /**
    * The row errors to keep after a refresh: only those whose row is still in the answer (now, later, tickets).
    * A key that comes back later (session:<id> on its next question) must not show the old refusal.
    */
   function pruneErrors(errors, data) {
-    const keys = new Set([...list(data?.now), ...list(data?.later), ...list(data?.tickets)].map(r => r?.key))
+    const keys = rowKeys(data)
     return Object.fromEntries(Object.entries(errors || {}).filter(([k]) => keys.has(k)))
+  }
+
+  /** The toast after an action, or '': a refusal whose row has gone (and that typed text was not sent); a row still there says it. */
+  function refusalNotice({ done, what, typed = false, present }) {
+    if (!done || done.ok || present) return ''
+    const lost = what === 'reply' ? ' Your reply was not sent.' : typed ? ' Your answer was not sent.' : ''
+    return `${sentence(done.error)}${lost}`
   }
 
   /**
@@ -152,7 +199,14 @@
     return !t ? 'the dashboard gave no reason.' : /[.!?]$/.test(t) ? t : `${t}.`
   }
 
-  const api = { actionCall, runAction, repaint, oneAtATime, guarded, pruneErrors, sentence, open() {}, close() {}, toggle() {}, refresh() {}, show() {}, mount() {}, unmount() {}, onChange: () => () => {}, data: null, isOpen: false }
+  /** Why a read of GET /api/inbox failed, as the stale sentence. By name, not instanceof: a test's errors come from another realm. */
+  function readFailure(e) {
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'the dashboard did not answer within 30 seconds.' // READ_MS
+    if (e?.name === 'TypeError') return 'the dashboard could not be reached.'
+    return sentence(e?.message || e)
+  }
+
+  const api = { actionCall, runAction, repaint, oneAtATime, guarded, sendThenRead, pruneSent, pruneErrors, refusalNotice, sentence, readFailure, open() {}, close() {}, toggle() {}, refresh() {}, show() {}, mount() {}, unmount() {}, onChange: () => () => {}, data: null, isOpen: false }
   window.Inbox = api
   if (!window.document) return
 
@@ -161,6 +215,8 @@
   const doc = window.document
   const V = window.InboxView
   const POLL_MS = 15_000
+  const READ_MS = 30_000 // a read that hangs longer is a failed read (readFailure says so)
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
   const button = doc.getElementById('pageInbox')
   const panel = doc.createElement('aside')
   panel.id = 'inboxPanel'
@@ -174,7 +230,8 @@
   let stale = '' // why the last refresh failed, as a sentence; '' when it worked
   let tab = 'waiting'
   let filter = 'all'
-  const ui = { busy: new Set(), errors: {} }
+  let reads = 0 // the number of the last read that began; ui.sent: row key -> `reads` when its action went out
+  const ui = { busy: new Set(), sent: new Map(), errors: {} }
   const surfaces = new Map() // element -> { full }
   const listeners = new Set()
   const isOpen = () => !panel.hidden
@@ -216,7 +273,7 @@
       const keep = focusSelector(el)
       const scroll = el.querySelector('.ib-pane')?.scrollTop || 0
       const folded = !!el.querySelector('.ib-fold')?.open
-      if (!repaint(el, o.full ? V.pageHtml(shown, state) : V.panelHtml(shown, state), doc)) continue
+      if (!repaint(el, o.full ? V.pageHtml(shown, state) : V.panelHtml(shown, state), doc, { openConfirm: window.CompletedView?.openConfirm })) continue
       const pane = el.querySelector('.ib-pane')
       if (pane) pane.scrollTop = scroll
       if (folded) el.querySelector('.ib-fold')?.setAttribute('open', '')
@@ -227,8 +284,9 @@
 
   /** One read of GET /api/inbox. Called ONLY through `refresh` (oneAtATime), never directly. */
   async function refreshOnce() {
+    const mine = ++reads
     try {
-      const r = await fetch('/api/inbox')
+      const r = await fetch('/api/inbox', { signal: AbortSignal.timeout?.(READ_MS) })
       const j = await r.json().catch(() => null)
       if (!r.ok) throw new Error(j?.error || `the dashboard answered ${r.status}.`)
       // a 200 that is not the inbox (a proxy page, an empty body) is not taken for an empty inbox
@@ -238,8 +296,10 @@
       // a refusal goes with its row: a key that comes back later must not show the old one. (ui.busy is NOT
       // pruned: each key there is taken off by guarded itself, and pruning it would free a row mid-action.)
       ui.errors = pruneErrors(ui.errors, j)
+      // ONLY a good read unlocks a sent row, and only one that began after its send: a failed one keeps it locked
+      pruneSent(ui.sent, j, mine)
     } catch (e) {
-      stale = sentence(e instanceof TypeError ? 'the dashboard could not be reached.' : e?.message || e)
+      stale = readFailure(e)
     }
     paint()
   }
@@ -249,39 +309,43 @@
   /**
    * One quick action on one row: the row is switched off while it runs, a refusal is said under it, then everything
    * reads again. ⚠️ EVERY send for a row comes through here (the answer buttons, the ask text field, the reply form,
-   * the act buttons, Retry), so guarded(ui.busy, row.key) is the ONE thing that stops a second paid turn: InboxView
-   * leaves an ask row's [data-answer] buttons and its form[data-text] pressable while the answer is being sent.
+   * the act buttons, Retry), so sendThenRead(ui.busy, ui.sent, row.key) is the ONE thing that stops a second paid
+   * turn. `typed`: the answer is text the user wrote (form[data-text]); a reply always is.
    */
-  async function act(row, what, value) {
+  async function act(row, what, value, typed = false) {
     if (!row) return
     const key = row.key
     let r
     try {
-      r = await guarded(ui.busy, key, async () => {
-        delete ui.errors[key]
-        paint()
-        const done = await runAction(row, what, value, (url, init) => fetch(url, init))
-        if (done.ok) {
-          // what was typed for this row went out: clear it, or the redraw would carry it into the next question
-          for (const el of surfaces.keys()) el.querySelectorAll(`[data-ib-row="${CSS.escape(key)}"] [data-key]`).forEach(i => (i.value = ''))
-        } else {
-          ui.errors[key] = done.error
-        }
-        // ⚠️ STILL busy here, on purpose: until the list that FOLLOWS the action lands, the row is on screen with
-        // its controls, and a held Enter, a fast second Yes or a Retry repainted by a poll that was already in
-        // flight would send it again. refresh is oneAtATime, so the run awaited here STARTED after the POST
-        // settled (a poll in flight finishes first, then ONE more run): the list it paints already carries this
-        // action's outcome. It never rejects, so a failed read frees the row as well.
-        await refresh()
-        return done
+      r = await sendThenRead({
+        busy: ui.busy, sent: ui.sent, key, readNo: () => reads,
+        send: async () => {
+          delete ui.errors[key]
+          paint()
+          const done = await runAction(row, what, value, (url, init) => fetch(url, init))
+          if (done.ok) {
+            // what was typed for this row went out: clear it, or the redraw would carry it into the next question
+            for (const el of surfaces.keys()) el.querySelectorAll(`[data-ib-row="${CSS.escape(key)}"] [data-key]`).forEach(i => (i.value = ''))
+          } else {
+            ui.errors[key] = done.error
+          }
+          return done
+        },
+        // ⚠️ STILL busy during this read, and a sent row locked after it until a GOOD read that began after the send:
+        // until then the row shows its controls, and a held Enter, a second Yes or a Retry repainted by a poll in
+        // flight would send again. refresh is oneAtATime: this run STARTED after the POST settled.
+        read: refresh,
       })
-      if (r === undefined) return // that row is busy already: a second press does nothing
+      if (r === undefined) return // that row is busy or sent already: a second press does nothing
     } catch (e) {
-      // a bug (most likely while painting): guarded has freed the row; the POST may or may not have gone out
+      // a bug (most likely while painting): the row is no longer busy; the POST may or may not have gone out
       window.console?.error?.('Inbox: an action failed.', e)
       ui.errors[key] = 'Something went wrong in the inbox. Reload the page to see whether it went out.'
     }
-    paint() // the row is free again: its controls are drawn live
+    paint() // busy is over: a refused row is drawn live again, a sent one stays off until a later good read
+    // a refusal whose row has gone would never be said (pruneErrors dropped it): a toast says it
+    const said = refusalNotice({ done: r, what, typed, present: rowKeys(data).has(key) })
+    if (said) window.Notifier?.toast(esc(said), { kind: 'info', keep: false })
     if (!r?.ok) return
     // the pages that show the same thing read again now, not 15 seconds later
     window.FlowsView?.load?.()
@@ -386,7 +450,7 @@
     if (text && rowOf(text)) {
       e.stopPropagation()
       const value = String(new FormData(text).get('answer') || '').trim()
-      if (value) act(rowOf(text), 'answer', value)
+      if (value) act(rowOf(text), 'answer', value, true)
       return
     }
     // a waiting session's reply: through act's guard

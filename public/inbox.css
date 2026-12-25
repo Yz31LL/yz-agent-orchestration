@@ -52,7 +52,8 @@
 .ib-row { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .ib-row.k-session, .ib-row.k-ask, .ib-row.k-undelivered { border-left: 3px solid var(--warn); }
 .ib-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.ib-title { flex: 1 1 160px; min-width: 0; text-align: left; font-weight: 600; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+/* two classes: they beat button.link's muted colour (a tag and a class), as .fl-rows .fl-row-title in flows.css */
+.ib-row .ib-title { flex: 1 1 160px; min-width: 0; text-align: left; font-weight: 600; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
 .ib-meta { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; color: var(--muted); font-size: 12px; }
 .ib-kind { color: var(--ink-2); font-weight: 550; }
 .ib-why, .ib-q, .ib-note, .ib-cost, .ib-state, .ib-error { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -61,6 +62,8 @@
 .ib-note, .ib-cost { color: var(--muted); }
 .ib-state.is-sent { color: var(--ok); }
 .ib-state.is-failed, .ib-error { color: var(--bad); }
+/* the row's controls, in one fieldset so a busy or sent row is switched off whole (inbox-view.js): no look of its own */
+.ib-do { border: 0; padding: 0; margin: 0; min-width: 0; }
 .ib-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
 .ib-acts button, .ib-acts .ib-open { font-size: 12.5px; }
 a.ib-open { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink-2); text-decoration: none; }
