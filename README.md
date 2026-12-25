@@ -2316,14 +2316,17 @@ The **Inbox** button in the page header opens a panel over any page; **See all**
   permission is approved in VS Code, so that row only opens), an undelivered answer **Retry**, an output
   **Completed** (it still asks once), an alert **Dismiss for today** (and **Snooze a week** on a flow alert), a
   paused refresh **Resume**, held deliveries **Release**, a suggestion **Accept** and **Reject**. Every row opens
-  where it came from, by its title or **Open**. A press that fails says why on the row. A row is locked while its
-  action is sent and until the list has refreshed, so a second press cannot send twice.
+  where it came from, by its title or **Open**. A press that fails says why on the row, or in a short note when the
+  row has gone (a reply or a typed answer then says it was not sent). A row is switched off while its action is
+  sent; once it has gone out the row says **Sent** and stays locked until a read of the list that began after the
+  send has worked, so a second press cannot send twice, even when a read fails.
 - **A thing is never two rows.** A flow that already waits on you gets no alert as well; an output carries its pull
   request as a link; a ticket a flow carries is that flow's row; an undelivered answer stands in for its question.
 - **What it costs.** Reading the inbox runs no model. An answer, a reply, a Retry and a Release are paid turns,
   exactly as on the pages they come from, and the row says so. Sending a pull request is never done from the inbox.
 - **When something cannot be read** (pull requests while `gh` is signed out, say), that kind is left out and one
-  line says so. When the dashboard cannot be reached, the last list and the last count stay.
+  line says so. When the dashboard cannot be reached, or does not answer within 30 seconds, the last list and the
+  last count stay.
 - **The page** has no sidebar entry: the header button and Ctrl K open the panel, and **See all** on it opens the
   page. The page shows every row, with filter chips. `#/inbox?tab=news` opens on the News tab and
   `#/inbox?row=<key>` brings one row into view.
@@ -2337,7 +2340,8 @@ carries the new.
 
 Routes: `GET /api/inbox` (the list, the news, the counts, what could not be read and the read mark, in one
 answer; it only reads, except the first time, or when the read mark is missing, broken or in the future: then it
-sets the mark to now and writes `data/inbox.json`, the only write a read makes); `POST /api/inbox/read` (moves the
+sets the mark to now and writes `data/inbox.json`, the only write the inbox itself makes; the alerts source records
+raised alerts on every read, as it already does for its own route); `POST /api/inbox/read` (moves the
 read mark; only the dashboard page may). There is no inbox route that acts: every button calls the route its
 action already has.
 

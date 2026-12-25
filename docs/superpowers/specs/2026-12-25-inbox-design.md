@@ -137,8 +137,8 @@ foot of the panel from Part 2 on; in Part 1 it stays with the bell, where it liv
 ### The page
 
 `#/inbox`: the same two tabs at full width, with filter chips by kind, every row (no cap), and the folded
-tickets group. It is reached from **See all**, from the command palette (**Open inbox**), and from every old
-link to Human review.
+tickets group. It is reached from **See all** and from its own address. The command palette's **Open inbox**
+opens the panel. Old links to Human review landing on the page come in Part 2, with the cleaning.
 
 ### What leaves the pages
 
@@ -221,11 +221,12 @@ inboxNews({ digest, flows, chat, agents, readAt, now })
 ```
 
 Lines older than 7 days are dropped, the newest 50 are kept, and a line is `new` when `at` is later than
-`readAt`. No new background job: it is computed when asked. The Since digest keeps 8 lines of each kind for
-Home; `sinceDigest` and `sinceRoute` gain a `max` so the news can ask for 50. The digest reads git, so the route
-runs one news read at a time, starts one at most once every 60 seconds, and every request in that time shares
-it. The answer waits at most 3 seconds for it; when it is later, the answer goes out with the last news that was
-read, and a later request carries the new one. The list of what waits is built fresh on every request.
+`readAt`. No new background job: it is computed when asked. The Since digest keeps 8 lines in all for Home,
+filled by kind priority (not 8 of each kind); `sinceDigest` and `sinceRoute` gain a `max` so the news can ask
+for 50. The digest reads git, so the route runs one news read at a time, starts one at most once every 60
+seconds, and every request in that time shares it. The answer waits at most 3 seconds for it; when it is later,
+the answer goes out with the last news that was read, and a later request carries the new one. The list of what
+waits is built fresh on every request.
 
 **The read mark.** One small file in the data folder, `inbox.json`, holding `{ readAt }`, read and written by
 `inbox-store.mjs`. A fresh install starts at now, so nothing old is marked new. (Not to be confused with
@@ -260,7 +261,7 @@ So every existing check (who may send, the confirmation, the cost) stays in one 
 | File | Job |
 | --- | --- |
 | `public/inbox-view.js` | Pure drawing: a row per kind, the groups, the tabs, the news lines, the empty states. Everything that came from a file or an agent is escaped where it is drawn. |
-| `public/inbox.js` | The panel: one request every 15 seconds and after every action, one request at a time (a poll and a refresh after an action never overlap), the count and the dot on the button, opening and closing, and the sending of each quick action to the route it already has. A question is drawn with `FlowBoard.askControls`, and the inbox posts its answer itself to the same answer route, so a failure can be shown on the row; a sign-off goes through `CompletedView`, which asks once. A row stays locked from the press until the list has refreshed, so a second press cannot send it twice. |
+| `public/inbox.js` | The panel: one request every 15 seconds and after every action, one request at a time (a poll and a refresh after an action never overlap), the count and the dot on the button, opening and closing, and the sending of each quick action to the route it already has. A question is drawn with `FlowBoard.askControls`, and the inbox posts its answer itself to the same answer route, so a failure can be shown on the row; a sign-off goes through `CompletedView`, which asks once. A row stays locked from the press until a read of the list that began after the send has succeeded (a failed read keeps it locked, and the row says Sent), so a second press cannot send it twice. |
 | `public/inbox-page.js` | `#/inbox`: the tabs at full width, the filter chips, the folded tickets group. The page is opened from the header, so it has no sidebar entry (`HEAD_VIEWS` in `public/shell.js`, not `VIEWS`). |
 | `public/inbox.css` | The panel, the rows, the button. |
 | `public/notify.js` | Part 2. Slimmed: it reads the inbox answer and pops up the four kinds once per row key. The bell and its per-browser list go, and the desktop notification switch moves to the foot of the panel. |
@@ -292,7 +293,7 @@ The watched project only. **All projects** keeps its own "waiting on you" per pr
 | One source cannot be read (for example pull requests, because `gh` is signed out) | That kind is left out and one quiet line says which. The rest of the inbox still shows. |
 | The whole request fails | The panel keeps the last list and says it could not refresh. The count keeps its last value. |
 | An action fails | The row shows the dashboard's own sentence. Nothing is assumed to have worked. |
-| The thing was handled elsewhere first (another browser, the phone, the flow's page) | The action says so and the row goes on the next refresh. |
+| The thing was handled elsewhere first (another browser, the phone, the flow's page) | The action says so and the row goes on the next refresh. Not for a question: its answer route accepts a second answer (it overwrites and queues again), so a question answered elsewhere first is not refused. Changing that route is out of scope for Part 1. |
 
 ## What stays as careful as today
 
@@ -300,8 +301,8 @@ The watched project only. **All projects** keeps its own "waiting on you" per pr
 - **Sending a pull request is never an inbox action.** It stays on the flow, behind the send PIN.
 - **Answers and session replies** cost what they cost now, and the row says so. Reading the inbox costs nothing
   and runs no model.
-- **A half-typed answer survives the refresh.** The 15-second redraw never replaces a row that has focus or
-  typed text.
+- **A half-typed answer survives the refresh.** The 15-second redraw replaces the rows and carries over what was
+  typed, the focus on a field and an open Completed question; it does not leave rows unreplaced.
 - **The session reply route stays page-only**; the inbox adds no new way for an agent to answer for you.
 
 ## Limits
@@ -330,9 +331,9 @@ Tests are written first and seen failing, as everywhere in this repo.
 | The store | The read mark is written and read; a missing or broken file starts at now |
 | The routes | `GET /api/inbox` shape; one failing source still answers 200; `POST /api/inbox/read` moves the mark and is refused from outside the page |
 | The drawing (`inbox-view.js`) | A row per kind with its action; text is escaped; the empty states; the 20-row cap and **See all N** |
-| The panel (`inbox.js`) | Each quick action calls its existing route; a failing action shows the sentence; a row with typed text is not redrawn; the count and the dot |
+| The panel (`inbox.js`) | Each quick action calls its existing route; a failing action shows the sentence; a redraw carries over typed text, the focus on a field and an open Completed question; the count and the dot |
 | Pop-ups (`notify.js`) | The four kinds pop up once each per row key; news never pops up |
-| The frame | One count in the header; the old Human review links land on `#/inbox`; the palette entry |
+| The frame | One count in the header; the palette entry opens the panel; (Part 2) the old Human review links land on `#/inbox` |
 
 Then a browser check on a test server of its own (port 4319, made-up data, no real model): wide and narrow,
 light and dark, every quick action once, and the panel beside Ask.
