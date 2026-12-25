@@ -20,7 +20,8 @@ test('the server makes the inbox route once, on the real sources, and answers it
 })
 
 test('the insight server hands out the watchdog view the inbox reads', () => {
-  assert.match(read('insight-wiring.mjs'), /health: \(\) => runner\.view\(\)/)
+  // the RETURN line itself: the digest's providers already hold `health: () => runner.view(),` for another reason
+  assert.match(read('insight-wiring.mjs'), /return \{ route, [^\n]*health: \(\) => runner\.view\(\) \}/)
 })
 
 test('the wiring gives the route every source it reads, and never a write', () => {

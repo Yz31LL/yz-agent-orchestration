@@ -7,7 +7,7 @@
 //   POST /api/inbox/read   moves the news read mark to now (inbox-store.mjs): { ok, readAt }. Only with the dashboard
 //                          page's OWN Origin, present (local-origin.mjs): the user does this, never an agent. 403 else.
 //
-//   makeInboxRoute({ port, sources, file?, now? })   -> { handle(req, res, url), build() }
+//   makeInboxRoute({ port, sources, file?, now?, newsWaitMs? })   -> { handle(req, res, url), build() }
 //   sources (each optional, each may throw or answer null; a failing one leaves its kind OUT, named in `missing`,
 //   and never fails the answer):
 //     human()  outputs()  alerts()  suggestions()   the bodies their own GET routes answer
@@ -20,8 +20,12 @@
 // ⚠️ NO ROUTE HERE ACTS. Every quick action in the inbox calls the route that action already has (answer, reply,
 // deliver, complete, decide, dismiss, snooze, resume, release), so who may do it, what it asks and what it costs
 // stay in one place. Sending a pull request is never an inbox action.
-// ⚠️ READING COSTS NOTHING: no model runs. The news inputs (the digest runs `git log` per agent worktree) are kept
-// for NEWS_EVERY_MS, so a page that asks every 15 seconds reads git once a minute; the list is built on every ask.
+// ⚠️ READING COSTS NOTHING: no model runs. The news inputs (the digest runs `git log` per agent worktree) are read
+// ONE read at a time, started at most once every NEWS_EVERY_MS (requests inside that minute share it), so a page
+// that asks every 15 seconds reads git once a minute; the list is built on every ask.
+// ⚠️ THE LIST NEVER WAITS LONG ON THE NEWS: build() waits for the news inputs at most NEWS_WAIT_MS. When they are
+// late it answers with the last news inputs that finished (none yet: no news lines) and the read goes on in the
+// background, so a later request carries it. A slow `git log` or status build never holds back what waits.
 
 import { inboxItems, undeliveredOf } from './inbox.mjs'
 import { inboxNews, NEWS_DAYS, NEWS_MAX } from './inbox-news.mjs'
@@ -29,7 +33,9 @@ import { INBOX_FILE, markInboxRead, readInboxMark } from './inbox-store.mjs'
 import { originAllowed } from './local-origin.mjs'
 
 export const NEWS_EVERY_MS = 60_000
+export const NEWS_WAIT_MS = 3_000
 const DAY = 86_400_000
+const NO_NEWS = Object.freeze({ digest: null, chat: null, agents: [] })
 const HEAD = { 'content-type': 'application/json', 'cache-control': 'no-store' }
 
 function json(res, status, body, extra = {}) {
@@ -48,23 +54,51 @@ async function ask(fn, ...args) {
   }
 }
 
-export function makeInboxRoute({ port, sources = {}, file = INBOX_FILE, now = () => Date.now() }) {
-  let kept = null // { at, digest, chat, agents }: the news inputs, read at most once every NEWS_EVERY_MS
+export function makeInboxRoute({ port, sources = {}, file = INBOX_FILE, now = () => Date.now(), newsWaitMs = NEWS_WAIT_MS }) {
+  // ⚠️ The read in flight is kept the MOMENT it starts, never once it ends: requests that arrive together share it,
+  // and a read that never settles still counts as started, so no second `git log` begins inside its minute.
+  let kept = null // { at, p }: the news read started at `at`, and the promise of its inputs
+  let last = NO_NEWS // the inputs of the newest read that FINISHED: what the list is drawn with while one is slow
+  let lastSeq = 0
+  let seq = 0
 
-  async function newsInputs(t) {
-    if (kept && t - kept.at < NEWS_EVERY_MS) return kept
+  function newsInputs(t) {
+    if (kept && t - kept.at < NEWS_EVERY_MS) return kept.p
     const since = new Date(t - NEWS_DAYS * DAY).toISOString()
-    const [digest, chat, agents] = await Promise.all([ask(sources.digest, since, NEWS_MAX), ask(sources.chat), ask(sources.agents)])
-    kept = { at: t, digest, chat, agents: agents || [] }
-    return kept
+    const mine = ++seq
+    // ask() never rejects (a throw is null), and the catch is a backstop: the kept promise never throws for a caller
+    const p = Promise.all([ask(sources.digest, since, NEWS_MAX), ask(sources.chat), ask(sources.agents)])
+      .then(([digest, chat, agents]) => {
+        const inputs = { digest, chat, agents: agents || [] }
+        if (mine > lastSeq) (last = inputs), (lastSeq = mine) // a late older read never overwrites a newer one
+        return inputs
+      })
+      .catch(() => last)
+    kept = { at: t, p }
+    return p
+  }
+
+  /** The news inputs, waited for at most `newsWaitMs`; when they are late, the last ones that finished. */
+  async function newsInTime(p) {
+    let timer
+    const late = new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), newsWaitMs)
+      timer.unref?.()
+    })
+    try {
+      return (await Promise.race([p, late])) ?? last
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   async function build() {
     const t = now()
+    const waiting = newsInTime(newsInputs(t)) // started first, so the news read and the list run side by side
     const [human, outputs, alerts, health, suggestions, prs, flows] = await Promise.all(
       [sources.human, sources.outputs, sources.alerts, sources.health, sources.suggestions, sources.prs, sources.flows].map(fn => ask(fn)))
     const items = inboxItems({ human, undelivered: flows ? undeliveredOf(flows) : null, outputs, alerts, health, suggestions, prs })
-    const inputs = await newsInputs(t)
+    const inputs = await waiting
     const { readAt } = readInboxMark(file, t)
     const news = inboxNews({ digest: inputs.digest, flows: flows || [], chat: inputs.chat, agents: inputs.agents, readAt, now: t })
     return {

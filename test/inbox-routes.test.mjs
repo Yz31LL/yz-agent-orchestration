@@ -9,7 +9,7 @@ import path from 'node:path'
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-routes-test-'))
 process.env.FACTORY_DATA_DIR = DIR
-const { makeInboxRoute, NEWS_EVERY_MS } = await import('../inbox-routes.mjs')
+const { makeInboxRoute, NEWS_EVERY_MS, NEWS_WAIT_MS } = await import('../inbox-routes.mjs')
 
 const T0 = Date.parse('2026-12-25T12:00:00.000Z')
 const iso = t => new Date(t).toISOString()
@@ -123,4 +123,51 @@ test('the news inputs are asked for at most once a minute, with the last 7 days 
   await call(route)
   assert.equal(asked.length, 2)
   assert.equal(NEWS_EVERY_MS, 60_000)
+})
+
+test('requests that arrive together share ONE news read: git is never read twice at once', async () => {
+  const calls = { digest: 0, chat: 0, agents: 0 }
+  const route = makeInboxRoute({
+    port: 4317, file: file(), now: () => T0,
+    sources: sources({
+      digest: async () => (calls.digest++, { flows: [] }), chat: async () => (calls.chat++, null), agents: async () => (calls.agents++, []),
+    }),
+  })
+  const answers = await Promise.all([route.build(), route.build(), route.build()])
+  assert.deepEqual(calls, { digest: 1, chat: 1, agents: 1 })
+  for (const a of answers) assert.deepEqual(a.now.map(x => x.key), ['ask:pay:n3'])
+})
+
+test('a news read that never ends holds nothing back: the list answers without news, and the read is not started again', { timeout: 2_000 }, async () => {
+  for (const hang of ['digest', 'agents']) {
+    const calls = { digest: 0, agents: 0 }
+    const never = name => () => (calls[name]++, new Promise(() => {}))
+    const route = makeInboxRoute({
+      port: 4317, file: file(), now: () => T0, newsWaitMs: 20,
+      sources: sources({ digest: hang === 'digest' ? never('digest') : () => (calls.digest++, { flows: [] }), agents: hang === 'agents' ? never('agents') : () => (calls.agents++, []) }),
+    })
+    const j = await route.build()
+    assert.deepEqual(j.now.map(x => x.key), ['ask:pay:n3'], hang)
+    assert.deepEqual(j.later.map(x => x.key), ['output:inv'], hang)
+    assert.deepEqual(j.news, [], hang)
+    assert.deepEqual(j.counts, { now: 1, later: 1, tickets: 0, unread: 0 }, hang)
+    assert.deepEqual(Object.keys(j).sort(), ['at', 'counts', 'later', 'missing', 'news', 'now', 'readAt', 'tickets'], hang)
+    await route.build() // inside the window: the hanging read counts as started
+    assert.deepEqual(calls, { digest: 1, agents: 1 }, hang)
+  }
+  assert.equal(NEWS_WAIT_MS, 3_000)
+})
+
+test('a slow news read keeps going in the background, and the next request inside the minute carries it', { timeout: 2_000 }, async () => {
+  let calls = 0
+  let finish
+  const digest = () => (calls++, new Promise(resolve => { finish = resolve }))
+  const route = makeInboxRoute({ port: 4317, file: file(), now: () => T0, newsWaitMs: 20, sources: sources({ digest }) })
+  const first = await route.build()
+  assert.deepEqual(first.news, []) // not ready in time
+  finish({ flows: [{ text: 'Invoice PDF is done', flow: 'inv', at: iso(T0 - 3_600_000) }] })
+  await new Promise(resolve => setImmediate(resolve))
+  const second = await route.build()
+  assert.deepEqual(second.news.map(x => x.text), ['Invoice PDF is done'])
+  assert.equal(calls, 1)
 })

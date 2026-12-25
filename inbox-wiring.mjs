@@ -13,8 +13,12 @@
 //   flows        the flow files
 //   digest       the Since digest (since.mjs sinceRoute) with room for the news
 //   chat         the chat agent's name and log
-//   agents       each agent's state and last activity, from the last status (never a fresh scan of its own)
-// READ ONLY: nothing here writes a flow, decides a suggestion or runs a turn.
+//   agents       each agent's state and last activity, from the server's shared status (getStatus(false)): the
+//                server rebuilds that status when its cache is stale, so a news read can start one build, at most
+//                once per news read (inbox-routes.mjs starts one news read a minute at most)
+// READ ONLY: nothing here writes a flow, decides a suggestion or runs a turn. The alerts source is the same call
+// GET /api/alerts makes, and like it, it records which alerts were raised (predict state); besides that, the inbox
+// adds no write of its own except the news read mark (inbox-store.mjs).
 
 import { chatLog } from './chat.mjs'
 import { outputsGet } from './completed-routes.mjs'
