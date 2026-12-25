@@ -223,7 +223,9 @@ inboxNews({ digest, flows, chat, agents, readAt, now })
 Lines older than 7 days are dropped, the newest 50 are kept, and a line is `new` when `at` is later than
 `readAt`. No new background job: it is computed when asked. The Since digest keeps 8 lines of each kind for
 Home; `sinceDigest` and `sinceRoute` gain a `max` so the news can ask for 50. The digest reads git, so the route
-keeps the news inputs for 60 seconds; the list of what waits is built fresh on every request.
+runs one news read at a time, starts one at most once every 60 seconds, and every request in that time shares
+it. The answer waits at most 3 seconds for it; when it is later, the answer goes out with the last news that was
+read, and a later request carries the new one. The list of what waits is built fresh on every request.
 
 **The read mark.** One small file in the data folder, `inbox.json`, holding `{ readAt }`, read and written by
 `inbox-store.mjs`. A fresh install starts at now, so nothing old is marked new. (Not to be confused with
@@ -236,7 +238,7 @@ watchdog view):
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/inbox` | `{ at, now, later, tickets, news, counts: { now, later, tickets, unread }, missing, readAt }` in one answer. Read only. |
+| `GET /api/inbox` | `{ at, now, later, tickets, news, counts: { now, later, tickets, unread }, missing, readAt }` in one answer. Read only, except that when there is no usable read mark (a fresh install, a broken file, a mark in the future) it sets the mark to now and writes `inbox.json` once. |
 | `POST /api/inbox/read` | Sets the read mark to now and answers `{ ok: true, readAt }`. Only from the dashboard page (the same Origin rule as the other user-only writes). |
 
 There is no inbox route for acting. **Every quick action calls the route it calls today:**
@@ -258,7 +260,7 @@ So every existing check (who may send, the confirmation, the cost) stays in one 
 | File | Job |
 | --- | --- |
 | `public/inbox-view.js` | Pure drawing: a row per kind, the groups, the tabs, the news lines, the empty states. Everything that came from a file or an agent is escaped where it is drawn. |
-| `public/inbox.js` | The panel: one request every 15 seconds and after every action, the count and the dot on the button, opening and closing, and the sending of each quick action to the route it already has. A question is drawn with `FlowBoard.askControls`, and the inbox posts its answer itself to the same answer route, so a failure can be shown on the row; a sign-off goes through `CompletedView`, which asks once. |
+| `public/inbox.js` | The panel: one request every 15 seconds and after every action, one request at a time (a poll and a refresh after an action never overlap), the count and the dot on the button, opening and closing, and the sending of each quick action to the route it already has. A question is drawn with `FlowBoard.askControls`, and the inbox posts its answer itself to the same answer route, so a failure can be shown on the row; a sign-off goes through `CompletedView`, which asks once. A row stays locked from the press until the list has refreshed, so a second press cannot send it twice. |
 | `public/inbox-page.js` | `#/inbox`: the tabs at full width, the filter chips, the folded tickets group. The page is opened from the header, so it has no sidebar entry (`HEAD_VIEWS` in `public/shell.js`, not `VIEWS`). |
 | `public/inbox.css` | The panel, the rows, the button. |
 | `public/notify.js` | Part 2. Slimmed: it reads the inbox answer and pops up the four kinds once per row key. The bell and its per-browser list go, and the desktop notification switch moves to the foot of the panel. |
