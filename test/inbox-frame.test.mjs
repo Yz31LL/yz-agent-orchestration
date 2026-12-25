@@ -1,5 +1,6 @@
 // Tests for the Inbox's place in the dashboard: the server mounts its route, and (Task 7) the page has its button,
-// its section, its scripts and its command. Source text only: nothing is started.
+// its section, its scripts and its command. Most tests read the source text; the routing and page-object tests run
+// shell.js and inbox-page.js in a vm with a fake window. Nothing is started: no server, no browser, no network.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -89,4 +90,95 @@ test('the page object opens onto the inbox surface, shows the tab or the row it 
   calls.length = 0
   w.InboxPage.close() // the shell closes every page it is not showing, on every route: nothing is left to stop
   assert.deepEqual(calls, [['unmount', 'inboxView']])
+})
+
+/**
+ * The page object on a fake Inbox whose refresh() returns a promise this test settles by hand (`settle()`), as on a
+ * fresh load where the list is not there yet. `shows` is every show() call; `closes` every close() of the panel.
+ */
+function pageHarness({ panelOpen = false, rejects = false } = {}) {
+  const section = { id: 'inboxView' }
+  const shows = []
+  const closes = []
+  const pending = []
+  let listener = null
+  const titles = []
+  const w = {
+    document: { getElementById: id => (id === 'inboxView' ? section : null) },
+    Inbox: {
+      data: null,
+      isOpen: panelOpen,
+      close: refocus => closes.push(refocus),
+      mount() {},
+      unmount() {},
+      show: (o, el) => shows.push([o.tab, o.row, el.id]),
+      refresh: () => new Promise((resolve, reject) => pending.push(rejects ? () => reject(new Error('offline')) : resolve)),
+      onChange: fn => ((listener = fn), () => (listener = null)),
+    },
+    Shell: { setTitle: (t, term, n) => titles.push([t, term, n]) },
+  }
+  vm.runInNewContext(read('public/inbox-page.js'), { window: w })
+  const flush = () => new Promise(r => setImmediate(r))
+  const settle = async (i = 0) => (pending[i](), flush())
+  return { w, shows, closes, titles, settle, flush, emit: d => listener?.(d) }
+}
+
+test('a link to one row, opened before the list is there, brings that row into view once the refresh has landed', async () => {
+  const h = pageHarness()
+  h.w.InboxPage.open({ row: 'ask:pay:n3' })
+  assert.deepEqual(h.shows, [[undefined, 'ask:pay:n3', 'inboxView']], 'shown at once: the tab is set, and it works when the data is already there')
+  await h.flush()
+  assert.equal(h.shows.length, 1, 'nothing more until the refresh settles')
+  await h.settle()
+  assert.deepEqual(h.shows, [[undefined, 'ask:pay:n3', 'inboxView'], [undefined, 'ask:pay:n3', 'inboxView']])
+})
+
+test('a refresh that fails still brings the row into view from the last list, and leaves no unhandled rejection', async () => {
+  const h = pageHarness({ rejects: true })
+  h.w.InboxPage.open({ row: 'ask:pay:n3' })
+  await h.settle()
+  assert.equal(h.shows.length, 2)
+})
+
+test('the page left before the refresh settles: the row is not shown again', async () => {
+  const h = pageHarness()
+  h.w.InboxPage.open({ row: 'ask:pay:n3' })
+  h.w.InboxPage.close()
+  await h.settle()
+  assert.equal(h.shows.length, 1)
+})
+
+test('opened again with another row before the first refresh settles: the first row is never shown again', async () => {
+  const h = pageHarness()
+  h.w.InboxPage.open({ row: 'a' })
+  h.w.InboxPage.open({ row: 'b' })
+  await h.settle(0) // the refresh of the first open settles
+  assert.deepEqual(h.shows.map(s => s[1]), ['a', 'b'], 'row a does not come back')
+  await h.settle(1)
+  assert.deepEqual(h.shows.map(s => s[1]), ['a', 'b', 'b'])
+})
+
+test('a tab with no row: show is called once, and not again when the refresh settles', async () => {
+  const h = pageHarness()
+  h.w.InboxPage.open({ tab: 'news' })
+  await h.settle()
+  assert.deepEqual(h.shows, [['news', undefined, 'inboxView']])
+})
+
+test('going to #/inbox closes an open panel without moving the focus, and leaves a closed one alone', () => {
+  const open = pageHarness({ panelOpen: true })
+  open.w.InboxPage.open({})
+  assert.deepEqual(open.closes, [false], 'close(false): the focus does not jump to the header button')
+  const shut = pageHarness({ panelOpen: false })
+  shut.w.InboxPage.open({})
+  assert.deepEqual(shut.closes, [])
+})
+
+test('the page title follows the count the inbox announces: a number, then none when there is no list', () => {
+  const h = pageHarness()
+  h.w.InboxPage.open({})
+  h.titles.length = 0
+  h.emit({ counts: { now: 3 } })
+  h.emit(null)
+  assert.deepEqual(h.titles, [['Inbox', 'inbox', 3], ['Inbox', 'inbox', undefined]])
 })
