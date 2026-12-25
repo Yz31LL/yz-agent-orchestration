@@ -5,7 +5,7 @@
 //
 // Routes: #/ Flows (the landing page: every request is a flow), #/flows (the same page, so old links
 // keep working), #/home Home, #/qa[/<flow id>], #/generators[?tool=standup], #/tickets, #/timeline, #/agents, #/subagents,
-// #/glossary, #/settings, #/archive (the flow archive), #/projects[/<id>[/flow/<flowId> | /agent/<sessionId>]] (every project at once, then one of them read only), #/learn, #/evaluation, #/agent/<id>[/<sub>]. Old links redirect (#/factory → #/tickets,
+// #/glossary, #/settings, #/archive (the flow archive), #/projects[/<id>[/flow/<flowId> | /agent/<sessionId>]] (every project at once, then one of them read only), #/learn, #/evaluation, #/inbox[?tab=news|row=<key>] (the Inbox, opened from the header), #/agent/<id>[/<sub>]. Old links redirect (#/factory → #/tickets,
 // #/flow → #/timeline, #/script and #/brainstorming → #/generators, a query kept) and anything unknown goes to the landing page.
 // A page route may carry a query, `#/flows?flow=dark-mode&at=hand`, handed to the page as params.query (an
 // object of strings): a link that opens a page in a given state (archive-page.js, flows-page.js, human-review.js).
@@ -22,6 +22,9 @@
   VIEWS.push('learn') // Learn (learn-page.js): #/learn[?run=<id>], retrospectives and a verdict on every rule change
   VIEWS.push('evaluation') // Evaluation (evaluation-page.js): #/evaluation, how far the numbers can be trusted and the full pipeline score, time and tokens
   VIEWS.push('suggestions', 'health') // Master's insight (insight-pages.js): #/suggestions[?id=<id>] and #/health, the watchdog
+  // Pages opened from the page header, with NO sidebar entry, so they are not in VIEWS (Shell.views is the list the
+  // sidebar, More and the palette are held to, one entry each): the Inbox (inbox-page.js), #/inbox[?tab=news|row=<key>].
+  const HEAD_VIEWS = ['inbox']
   // Their links, by group and by name (rail-groups.js decides the rest; a new page adds its link the same way).
   // ⚠️ A link added here shows in More, not on the rail: the rail draws only RailGroups.rail(), six pages.
   // All projects: four tiles (every project at once), after Home.
@@ -68,7 +71,7 @@
     // and the old links still land on it, with their query (?tool=standup opens the Standup creator).
     if (page === 'generators') return route('script', params)
     if (page === 'script' || page === 'brainstorming') return route('script', params, `#/generators${query ? `?${query}` : ''}`)
-    if (page && page !== 'agent' && VIEWS.includes(page)) return route(page, params)
+    if (page && page !== 'agent' && (VIEWS.includes(page) || HEAD_VIEWS.includes(page))) return route(page, params)
     const old = /^#\/(factory|flow)\b/.exec(h)?.[1]
     if (old) return route(OLD[old], {}, `#/${OLD[old]}`)
     return route('flows', {}, '#/')
@@ -184,6 +187,7 @@
   Object.assign(TITLE, { learn: 'Learn' }), Object.assign(SECTION, { learn: 'learnView' }), Object.assign(PAGE, { learn: 'LearnPage' })
   Object.assign(TITLE, { evaluation: 'Evaluation' }), Object.assign(SECTION, { evaluation: 'evaluationView' }), Object.assign(PAGE, { evaluation: 'EvaluationPage' })
   Object.assign(TITLE, { suggestions: 'Suggestions', health: 'Health' }), Object.assign(SECTION, { suggestions: 'suggestionsView', health: 'healthView' }), Object.assign(PAGE, { suggestions: 'SuggestionsPage', health: 'HealthPage' })
+  Object.assign(TITLE, { inbox: 'Inbox' }), Object.assign(SECTION, { inbox: 'inboxView' }), Object.assign(PAGE, { inbox: 'InboxPage' })
 
   // ─── icons: 24-unit boxes drawn at 20 px, 1.75 stroke (shell.css); the pages' own are in rail-groups.js ───
   const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`

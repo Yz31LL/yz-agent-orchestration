@@ -42,7 +42,7 @@ const MARK_WHY = { 'no-code': 'Marked no code yet: it needs a decision or work f
 
 const isText = v => typeof v === 'string' && v.trim() !== ''
 /** One line, cut at a word with … past LINE_MAX. */
-function line(s, max = LINE_MAX) {
+export function line(s, max = LINE_MAX) {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim()
   if (t.length <= max) return t
   const cut = t.slice(0, max - 1)

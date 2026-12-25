@@ -49,9 +49,10 @@ export function sinceTime(since, now = Date.now()) {
  *   flows        the flow files (listFlows), flowsPrev { flowId: { status, at } }
  *   sources      [{ id, label, tickets: { ID: { state } } }], sourcesPrev { id: { tickets: { ID: { state, at } } } }
  * Returns { since, flows, deliveries, levels, tickets, commits }: arrays of
- * { text, href, at, ticket?, flow? }, at most MAX_LINES in all, in that priority.
+ * { text, href, at, ticket?, flow? }, at most `max` in all (MAX_LINES unless the caller asks for more: the Inbox's
+ * news asks for 50, inbox-routes.mjs), in that priority.
  */
-export function sinceDigest({ since, now = Date.now(), commits = [], levels = {}, levelsPrev = {}, flows = [], flowsPrev = {}, sources = [], sourcesPrev = {} } = {}) {
+export function sinceDigest({ since, now = Date.now(), max = MAX_LINES, commits = [], levels = {}, levelsPrev = {}, flows = [], flowsPrev = {}, sources = [], sourcesPrev = {} } = {}) {
   const t = sinceTime(since, now)
   if (Number.isNaN(t)) return emptyDigest(null)
   const after = iso => ms(iso) > t
@@ -63,7 +64,7 @@ export function sinceDigest({ since, now = Date.now(), commits = [], levels = {}
     commits: commitLines(commits, after),
   }
   const out = emptyDigest(since)
-  let room = MAX_LINES
+  let room = max
   for (const k of ORDER) {
     out[k] = all[k].slice(0, room)
     room -= out[k].length
@@ -193,7 +194,7 @@ export async function gatherCommits({ git, status, since }) {
  * costs the commit lines.
  * `deps`: { git, getStatus, listFlows, collections, readSource }.
  */
-export async function sinceRoute(t, { git, getStatus, listFlows, collections, readSource }) {
+export async function sinceRoute(t, { git, getStatus, listFlows, collections, readSource }, { max } = {}) {
   const time = sinceTime(t)
   if (Number.isNaN(time)) return emptyDigest(null)
   const since = new Date(time).toISOString() // what git gets: a normalised time, never the raw query text
@@ -206,6 +207,7 @@ export async function sinceRoute(t, { git, getStatus, listFlows, collections, re
   const cols = collections()
   return sinceDigest({
     since,
+    max,
     commits,
     levels: readLevels(),
     levelsPrev: readLevelsPrev(),

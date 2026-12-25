@@ -22,7 +22,7 @@
 //   PURE   waitingLine(n), reminderLine(n)   MUST CHANGE IN LOCKSTEP with completed.mjs (the CLI says the same)
 //          lineHtml(s), reminderHtml(s), allHtml(s), tickHtml(t, opts), markHtml(overdue, days), headHtml(s),
 //          flowBlock(c), readonlyHtml(f, now), archiveLabel(row, now), waits(id), overdue(id), setData(s), data
-//   DOM    refresh(), paint(root), complete(ids, on), show()
+//   DOM    refresh(), paint(root), complete(ids, on), show(), openConfirm(box, on, move)
 ;(() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
   const POLL_MS = 15_000
@@ -294,7 +294,8 @@
     set()
   }
 
-  Object.assign(api, { refresh, paint, complete, show })
+  // openConfirm: the inbox reopens an open question after it redraws the row (inbox.js repaint)
+  Object.assign(api, { refresh, paint, complete, show, openConfirm: open })
   doc.addEventListener('DOMContentLoaded', roomForToasts)
   doc.addEventListener('DOMContentLoaded', refresh)
   setInterval(refresh, POLL_MS)

@@ -55,6 +55,7 @@
 <link rel="stylesheet" href="phone-card.css">
 <link rel="stylesheet" href="prlist.css">
 <link rel="stylesheet" href="insight.css">
+<link rel="stylesheet" href="inbox.css">
 </head>
 <body>
 <aside id="rail" aria-label="Navigation"></aside>
@@ -62,6 +63,7 @@
   <h1 id="pageTitle">Home</h1>
   <div id="pageStatus"><span id="pageStatusText" aria-live="polite">Loading…</span><button type="button" class="help" id="pageHelp" aria-label="More about this page" hidden>?</button></div>
   <button type="button" id="pageWaiting" hidden></button>
+  <button type="button" id="pageInbox" aria-haspopup="dialog" aria-controls="inboxPanel" aria-expanded="false" aria-label="Inbox" title="Inbox"></button>
   <div id="pageActions"><button type="button" id="refresh" title="Rebuild now">Refresh</button></div>
 </header>
 
@@ -112,6 +114,7 @@
   <section id="evaluationView" aria-label="Evaluation" hidden></section>
   <section id="suggestionsView" aria-label="Suggestions" hidden></section>
   <section id="healthView" aria-label="Health" hidden></section>
+  <section id="inboxView" aria-label="Inbox" hidden></section>
 </main>
 
 <aside id="drawer" aria-label="Ask" hidden></aside>
@@ -256,5 +259,8 @@
 <script src="glow.js"></script>
 <script src="insight-view.js"></script>
 <script src="insight-pages.js"></script>
+<script src="inbox-view.js"></script>
+<script src="inbox.js"></script>
+<script src="inbox-page.js"></script>
 </body>
 </html>

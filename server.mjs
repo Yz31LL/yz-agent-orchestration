@@ -70,6 +70,7 @@ import { makeLensZoomRoute } from './lens-zoom-routes.mjs'
 import { makeLensCost } from './lens-cost.mjs'
 import { CONFIG_JSON, CURRENT_PROJECT, effectiveStore, projectRaw, readProjects } from './project-store.mjs'
 import { makeInsightServer } from './insight-wiring.mjs'
+import { makeInboxServer } from './inbox-wiring.mjs' // the Inbox: one list of what waits for the user, and the news (inbox-routes.mjs)
 // the four smart features connected through their contracts (smart-wiring.mjs)
 import { learnLessons, learnSignals, riskLevelOf, tokensFinal, wireRouting } from './smart-wiring.mjs'
 import { listLessons } from './quality-lessons.mjs'
@@ -1069,6 +1070,7 @@ const prListRoute = makePrListRoute({ gh, git, remote: () => prNow().remote })
 const learnRoute = makeLearnServerRoute({ port: PORT, tokens: () => tokenRoute.snapshot(), lessons: learnLessons(listLessons), signals: learnSignals(signals) })
 /** Master's insight (insight-wiring.mjs): the digest it reads in one go, its suggestions, and the self-healing watchdog. */
 const insightServer = makeInsightServer({ port: PORT, cachedStatus: () => cache?.data ?? null, getStatus, relay, tokenRoute, predictRoute, prListRoute, present: agentHasSession, sessionNames: async () => new Map((await liveSessions()).map(s => [s.sessionId, s.name])), labelOf })
+const inboxServer = makeInboxServer({ port: PORT, git, getStatus, predictRoute, prListRoute, health: () => insightServer.health() })
 /** The paths factory-routes.mjs answers. */
 const FACTORY_PREFIXES = ['/api/factory', '/api/chat', '/api/flows', '/api/trash', '/api/archive', '/api/human', '/api/tickets/', '/api/commit', '/api/explain', '/api/glossary', '/api/since', '/api/spend', '/api/settings', '/api/pipeline', '/api/qa', '/api/agents/rules', '/api/score', '/api/log', '/api/time', '/evidence/', '/api/outputs']
 
@@ -1105,6 +1107,7 @@ const server = createServer(async (req, res) => {
     if (await phoneRoute(req, res, url)) return
     if (await prListRoute(req, res, url)) return
     if (await insightServer.route(req, res, url)) return
+    if (await inboxServer.handle(req, res, url)) return
     if (url.pathname === '/api/orchestration') {
       const data = await orchestration(url.searchParams.get('c'), url.searchParams.has('refresh'))
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
